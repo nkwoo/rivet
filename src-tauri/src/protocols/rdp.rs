@@ -407,8 +407,8 @@ fn connector_config(
 pub(crate) fn public_key(der: &[u8]) -> Result<Vec<u8>, RdpError> {
     let cert = x509_cert::Certificate::from_der(der)
         .map_err(|e| RdpError::Tls(format!("invalid server certificate: {e}")))?;
-    cert.tbs_certificate
-        .subject_public_key_info
+    cert.tbs_certificate()
+        .subject_public_key_info()
         .subject_public_key
         .as_bytes()
         .map(<[u8]>::to_vec)
