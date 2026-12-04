@@ -578,7 +578,13 @@ impl RemoteFs for FtpFs {
                 }
                 match ftp.size(&path).await {
                     Ok(size) => {
-                        let modified = ftp.mdtm(&path).await.ok().map(|t| t.and_utc().timestamp());
+                        // MDTM 응답은 UTC 기준입니다 (RFC 3659 2.3)
+                        let modified = ftp
+                            .mdtm(&path)
+                            .await
+                            .ok()
+                            .and_then(|t| t.to_zoned_datetime(jiff::tz::TimeZone::UTC).ok())
+                            .map(|z| z.timestamp().as_second());
                         Ok(Some(FsEntry {
                             name,
                             kind: EntryKind::File,
