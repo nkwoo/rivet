@@ -8,6 +8,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # 타입은 실행하는 Node 버전에 맞춥니다 (CI·릴리스 워크플로의 node-version: 22).
+      # Node를 올릴 때 @types/node 메이저도 함께 직접 올립니다.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /site
     schedule:
