@@ -13,6 +13,14 @@ updates:
       # Node를 올릴 때 @types/node 메이저도 함께 직접 올립니다.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # xterm 6.0.0은 Tauri의 freezePrototype 환경에서 모듈 로드 중 예외를 던져 앱이 검은 화면이 됨 (0.2.2).
+      # 상류에서 고쳐지면 `npm run test:webview`로 확인한 뒤 직접 올립니다.
+      - dependency-name: "@xterm/xterm"
+        versions: [">=6.0.0"]
+      - dependency-name: "@xterm/addon-fit"
+        versions: [">=0.11.0"]
+      - dependency-name: "@xterm/addon-webgl"
+        versions: [">=0.19.0"]
   - package-ecosystem: npm
     directory: /site
     schedule:

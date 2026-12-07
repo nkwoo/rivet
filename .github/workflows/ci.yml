@@ -60,6 +60,25 @@ jobs:
       - name: Tauri build
         run: npm run tauri build -- --no-bundle
 
+  webview-smoke:
+    name: Webview smoke test (WebKit)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+      # macOS 앱의 WKWebView와 같은 엔진(WebKit)으로, Tauri처럼 Object.prototype을 얼리고
+      # CSP를 적용해 첫 화면이 그려지는지 확인합니다 (0.2.2 검은 화면 회귀 방지)
+      - run: npx playwright install --with-deps webkit
+      - run: npm run test:webview
+
   supply-chain:
     name: Supply chain checks
     runs-on: ubuntu-latest
