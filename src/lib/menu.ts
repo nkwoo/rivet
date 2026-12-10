@@ -6,6 +6,15 @@ export function shellQuote(path: string): string {
   return `'${path.replaceAll("'", "'\\''")}'`;
 }
 
+/**
+ * 터미널이 따옴표 안에서도 해석하는 제어 문자(^C, ^U, ESC, DEL 등)가 있는지.
+ * 이런 이름을 셸에 입력하면 따옴표를 벗어나 다른 명령이 실행될 수 있어, 터미널로 보내지 않습니다.
+ */
+export function hasControlChars(text: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /[\u0000-\u001f\u007f]/.test(text);
+}
+
 /** `user@host:port` (사용자가 없으면 `host:port`) */
 export function profileAddress(p: Pick<Profile, "username" | "host" | "port">): string {
   return `${p.username ? `${p.username}@` : ""}${p.host}:${p.port}`;

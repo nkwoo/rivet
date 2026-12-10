@@ -9,7 +9,7 @@ import { api, isApiError, toBytes, type ConnectionInfo, type Profile, type Sessi
 import { CertChanged, CertPrompt, HostKeyChanged, HostKeyPrompt } from "../security/HostKeyDialogs.tsx";
 import { SecretPrompt } from "../profiles/SecretPrompt.tsx";
 import { FileBrowser } from "../files/FileBrowser.tsx";
-import { shellQuote } from "../lib/menu.ts";
+import { hasControlChars, shellQuote } from "../lib/menu.ts";
 import { useContextMenu } from "../components/ContextMenu.tsx";
 import { copyText, notify } from "../lib/toast.ts";
 import { CloseIcon, FolderIcon, SplitDownIcon, SplitRightIcon, TerminalIcon } from "../components/Icons.tsx";
@@ -162,6 +162,8 @@ export function TerminalTab({
 
   /** 파일 화면에서 고른 원격 폴더로 셸을 옮기고 터미널 화면으로 돌아갑니다. 셸 상태는 확인하지 않습니다. */
   const cdInTerminal = (path: string) => {
+    // 제어 문자는 따옴표를 벗어나므로 보내지 않음 (메뉴에서도 숨김)
+    if (hasControlChars(path)) return;
     pending.current += `cd ${shellQuote(path)}\r`;
     void flush();
     setView("terminal");

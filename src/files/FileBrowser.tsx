@@ -18,6 +18,7 @@ import { ensureTransferSubscription, fsErrorText, useTransfers } from "./transfe
 import { useI18n } from "../i18n/index.ts";
 import { useContextMenu, type MenuItem } from "../components/ContextMenu.tsx";
 import { copyText } from "../lib/toast.ts";
+import { hasControlChars } from "../lib/menu.ts";
 
 interface FileBrowserProps {
   sessionId: string;
@@ -296,7 +297,7 @@ export function FileBrowser({ sessionId, profile, active, onCdInTerminal }: File
     items.push("separator");
     items.push({ label: m.menu.copyPath, onSelect: () => void copyText(names.map((n) => join(dir, n)).join("\n")) });
     items.push({ label: m.menu.copyName, onSelect: () => void copyText(names.join("\n")) });
-    if (side === "remote" && one && isDir && onCdInTerminal) {
+    if (side === "remote" && one && isDir && onCdInTerminal && !hasControlChars(path)) {
       items.push({ label: m.menu.cdInTerminal, onSelect: () => onCdInTerminal(path) });
     }
     items.push("separator");
