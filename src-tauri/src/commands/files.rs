@@ -49,11 +49,12 @@ pub async fn local_mkdir(dir: String, name: String) -> CmdResult<()> {
 pub async fn local_open(path: String) -> CmdResult<()> {
     check_path(&path)?;
     tauri::async_runtime::spawn_blocking(move || {
-        tauri_plugin_opener::open_path(&path, None::<&str>)
+        let target = local::open_target(&path, local::OpenKind::File)?;
+        tauri_plugin_opener::open_path(target, None::<&str>)
+            .map_err(|e| Error::Invalid(e.to_string()))
     })
     .await
-    .map_err(|e| Error::Invalid(e.to_string()))?
-    .map_err(|e| Error::Invalid(e.to_string()))?;
+    .map_err(|e| Error::Invalid(e.to_string()))??;
     Ok(())
 }
 
@@ -61,10 +62,12 @@ pub async fn local_open(path: String) -> CmdResult<()> {
 #[tauri::command]
 pub async fn local_reveal(path: String) -> CmdResult<()> {
     check_path(&path)?;
-    tauri::async_runtime::spawn_blocking(move || tauri_plugin_opener::reveal_item_in_dir(&path))
-        .await
-        .map_err(|e| Error::Invalid(e.to_string()))?
-        .map_err(|e| Error::Invalid(e.to_string()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let target = local::open_target(&path, local::OpenKind::Reveal)?;
+        tauri_plugin_opener::reveal_item_in_dir(target).map_err(|e| Error::Invalid(e.to_string()))
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))??;
     Ok(())
 }
 
