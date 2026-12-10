@@ -35,6 +35,8 @@ interface RdpTabProps {
   onNotice: (message: string) => void;
   /** 전체 화면: 앱의 상단/사이드바/상태 표시줄을 숨김 */
   onImmersive: (on: boolean) => void;
+  /** 값이 바뀌면 (연결이 끊긴 상태일 때) 다시 연결합니다. 탭 메뉴의 "다시 연결"에서 사용 */
+  reconnectNonce?: number | undefined;
 }
 
 /** 오류 코드별 문구. RDP 전용 문구가 없으면 공통 연결 오류 문구를 씁니다. */
@@ -69,7 +71,15 @@ function desiredSize(profile: Profile, stage: HTMLElement | null) {
  * RDP 연결 하나를 맡는 탭. 화면은 바이너리 Channel로 받은 변경 영역을 캔버스에 그리고,
  * 키보드/마우스는 묶어서 순서대로 보냅니다. 키보드는 숨은 입력란이 받아 IME(한글 등) 조합을 지원합니다.
  */
-export function RdpTab({ profile, active, onState, onReviewKnownHosts, onNotice, onImmersive }: RdpTabProps) {
+export function RdpTab({
+  profile,
+  active,
+  onState,
+  onReviewKnownHosts,
+  onNotice,
+  onImmersive,
+  reconnectNonce,
+}: RdpTabProps) {
   const { m } = useI18n();
   /** 탭 전체 영역. 스크롤 막대의 영향을 받지 않아 원격 해상도 계산에 씀 (스크롤되는 화면 영역을 재면 크기가 계속 바뀜) */
   const root = useRef<HTMLDivElement>(null);
@@ -641,6 +651,20 @@ export function RdpTab({ profile, active, onState, onReviewKnownHosts, onNotice,
   const target = `${profile.username || m.rdp.noUser}@${profile.host}:${profile.port}`;
   const ended = !connected && status.kind !== "connecting";
 
+
+  const freshConnect = () => {
+    pendingTarget.current = null;
+    jumpSecrets.current = {};
+    void connect(null, false);
+  };
+
+  const lastNonce = useRef(reconnectNonce);
+  useEffect(() => {
+    if (reconnectNonce === lastNonce.current) return;
+    lastNonce.current = reconnectNonce;
+    if (ended) freshConnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reconnectNonce]);
   return (
     <div ref={root} className="rdp-tab" hidden={!active}>
       <div
@@ -708,11 +732,7 @@ export function RdpTab({ profile, active, onState, onReviewKnownHosts, onNotice,
               <button
                 type="button"
                 className="button button-secondary button-small"
-                onClick={() => {
-                  pendingTarget.current = null;
-                  jumpSecrets.current = {};
-                  void connect(null, false);
-                }}
+                onClick={freshConnect}
               >
                 {m.common.reconnect}
               </button>

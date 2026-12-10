@@ -50,6 +50,8 @@ interface TerminalTabProps {
   pane?: PaneControls | undefined;
   /** 처음 보여줄 화면 (SSH만). 연결은 같고 화면만 다름 */
   initialView?: "terminal" | "files" | undefined;
+  /** 값이 바뀌면 (연결이 끊긴 상태일 때) 다시 연결합니다. 탭 메뉴의 "다시 연결"에서 사용 */
+  reconnectNonce?: number | undefined;
   onState: (state: TabState) => void;
   onReviewKnownHosts: (host: string, port: number) => void;
   /** 앱 전체 알림 (키체인 저장 실패 등) */
@@ -119,6 +121,7 @@ export function TerminalTab({
   onFocus,
   pane,
   initialView,
+  reconnectNonce,
   onState,
   onReviewKnownHosts,
   onNotice,
@@ -434,6 +437,15 @@ export function TerminalTab({
     jumpSecrets.current = {};
     void connect(null, false);
   };
+
+  const lastNonce = useRef(reconnectNonce);
+  useEffect(() => {
+    if (reconnectNonce === lastNonce.current) return;
+    lastNonce.current = reconnectNonce;
+    if (ended) freshConnect();
+    // freshConnect는 매 렌더 새로 만들어지므로 값 변화에만 반응
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reconnectNonce]);
 
   const terminalMenu = (e: React.MouseEvent) => {
     const t = term.current;
