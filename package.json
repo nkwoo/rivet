@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "tauri": "tauri",
-    "test:webview": "node scripts/webview-smoke.mjs"
+    "test:webview": "node scripts/webview-smoke.mjs",
+    "test": "node --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
     "@fontsource/archivo": "5.3.0",
