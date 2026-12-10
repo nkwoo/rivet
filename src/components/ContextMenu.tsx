@@ -44,6 +44,8 @@ function tidy(items: MenuItem[]): MenuItem[] {
 }
 
 interface MenuState {
+  /** 열 때마다 새 값. 같은 자리에서 다시 열어도 메뉴를 새로 그림 */
+  id: number;
   x: number;
   y: number;
   items: MenuItem[];
@@ -54,11 +56,17 @@ interface MenuState {
 export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const current = useRef<MenuState | null>(null);
+  /** 메뉴를 열기 전 포커스가 있던 곳. 닫을 때 되돌려 키보드 조작이 이어지게 함 */
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const seq = useRef(0);
 
   const close = useCallback(() => {
     const was = current.current;
     current.current = null;
     setMenu(null);
+    const back = returnFocus.current;
+    returnFocus.current = null;
+    if (back?.isConnected) back.focus({ preventScroll: true });
     was?.onClose?.();
   }, []);
 
@@ -69,7 +77,8 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
       const list = tidy(items);
       if (current.current) close();
       if (list.length === 0) return;
-      const next = { x: e.clientX, y: e.clientY, items: list, onClose };
+      returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const next = { id: ++seq.current, x: e.clientX, y: e.clientY, items: list, onClose };
       current.current = next;
       setMenu(next);
     },
@@ -79,7 +88,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   return (
     <MenuContext.Provider value={open}>
       {children}
-      {menu && createPortal(<Menu key={`${menu.x},${menu.y}`} menu={menu} onClose={close} />, document.body)}
+      {menu && createPortal(<Menu key={menu.id} menu={menu} onClose={close} />, document.body)}
     </MenuContext.Provider>
   );
 }
