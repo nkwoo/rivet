@@ -4,6 +4,9 @@ import { ConfirmDialog } from "../components/ConfirmDialog.tsx";
 import { DownloadIcon, EditIcon, SelectIcon, StarIcon } from "../components/Icons.tsx";
 import { ProtocolBadge } from "./ProtocolBadge.tsx";
 import { useI18n } from "../i18n/index.ts";
+import { useContextMenu, type MenuItem } from "../components/ContextMenu.tsx";
+import { copyText } from "../lib/toast.ts";
+import { profileAddress, sshCommand } from "../lib/menu.ts";
 
 interface SidebarProps {
   profiles: Profile[];
@@ -22,6 +25,16 @@ interface SidebarProps {
   canDrag: (profile: Profile) => boolean;
   /** 연결을 끌기 시작함 (손을 뗄 때까지의 처리는 받는 쪽에서) */
   onDragStart: (profile: Profile, x: number, y: number) => void;
+  /** 새 탭을 파일 화면으로 엽니다 (SSH) */
+  onOpenFiles: (profile: Profile) => void;
+  /** 활성 탭의 포커스된 창을 나눠 열 수 있는지 */
+  canSplitOpen: (profile: Profile) => boolean;
+  onSplitOpen: (profile: Profile, side: "right" | "bottom") => void;
+  onDuplicate: (profile: Profile) => Promise<void>;
+  onToggleFavorite: (profile: Profile) => Promise<void>;
+  onForgetSecret: (profile: Profile) => Promise<void>;
+  /** 그룹의 연결을 각각 새 탭으로 엽니다 */
+  onOpenGroup: (profiles: Profile[]) => void;
 }
 
 /** 이만큼 움직여야 클릭이 아니라 끌기로 봄 (px) */
@@ -52,8 +65,16 @@ export function Sidebar({
   onDeleteMany,
   canDrag,
   onDragStart,
+  onOpenFiles,
+  canSplitOpen,
+  onSplitOpen,
+  onDuplicate,
+  onToggleFavorite,
+  onForgetSecret,
+  onOpenGroup,
 }: SidebarProps) {
   const { m } = useI18n();
+  const openMenu = useContextMenu();
   const [selecting, setSelecting] = useState(false);
   /** 끌기가 끝난 직후 같은 버튼에서 생기는 클릭을 무시 */
   const dragged = useRef(false);
@@ -114,6 +135,58 @@ export function Sidebar({
 
   const openCount = chosen.filter((p) => openIds.has(p.id)).length;
 
+  const hostMenu = (e: React.MouseEvent, p: Profile) => {
+    if (selecting) return;
+    const jump = p.jumpProfileId ? (profiles.find((x) => x.id === p.jumpProfileId) ?? null) : null;
+    const split = canSplitOpen(p);
+    const items: MenuItem[] = [
+      { label: m.menu.connect, onSelect: () => onOpen(p) },
+      ...(p.protocol === "ssh" ? [{ label: m.menu.openFiles, onSelect: () => onOpenFiles(p) }] : []),
+      ...(canDrag(p)
+        ? [
+            { label: m.menu.splitRight, disabled: !split, onSelect: () => onSplitOpen(p, "right") },
+            { label: m.menu.splitDown, disabled: !split, onSelect: () => onSplitOpen(p, "bottom") },
+          ]
+        : []),
+      "separator",
+      { label: m.menu.edit, onSelect: () => onEdit(p) },
+      { label: m.menu.duplicate, onSelect: () => void onDuplicate(p) },
+      { label: m.menu.copyAddress, onSelect: () => void copyText(profileAddress(p)) },
+      ...(p.protocol === "ssh"
+        ? [{ label: m.menu.copySshCommand, onSelect: () => void copyText(sshCommand(p, jump)) }]
+        : []),
+      "separator",
+      {
+        label: p.favorite ? m.menu.removeFavorite : m.menu.addFavorite,
+        onSelect: () => void onToggleFavorite(p),
+      },
+      { label: m.menu.forgetSecret, onSelect: () => void onForgetSecret(p) },
+      {
+        label: m.menu.delete,
+        danger: true,
+        onSelect: () => {
+          setSelected(new Set([p.id]));
+          setConfirming(true);
+        },
+      },
+    ];
+    openMenu(e, items);
+  };
+
+  const groupMenu = (e: React.MouseEvent, items: Profile[]) => {
+    if (selecting) return;
+    openMenu(e, [
+      { label: m.menu.openGroup, onSelect: () => onOpenGroup(items) },
+      {
+        label: m.menu.selectGroup,
+        onSelect: () => {
+          setSelecting(true);
+          setSelected(new Set(items.map((p) => p.id)));
+        },
+      },
+    ]);
+  };
+
   const pointerDown = (e: PointerEvent, p: Profile) => {
     if (selecting || e.button !== 0 || !canDrag(p)) return;
     const startX = e.clientX;
@@ -164,7 +237,7 @@ export function Sidebar({
         const groupSelected = items.every((p) => selected.has(p.id));
         return (
           <section key={key} className="host-group">
-            <h3 className="host-group-title">
+            <h3 className="host-group-title" onContextMenu={(e) => groupMenu(e, items)}>
               {selecting ? (
                 <label className="host-group-check">
                   <input
@@ -197,6 +270,7 @@ export function Sidebar({
                       aria-checked={selecting ? isChecked : undefined}
                       aria-label={selecting ? m.sidebar.select(p.name) : undefined}
                       onPointerDown={(e) => pointerDown(e, p)}
+                      onContextMenu={(e) => hostMenu(e, p)}
                       onClick={() => {
                         if (dragged.current) {
                           dragged.current = false;
@@ -282,7 +356,11 @@ export function Sidebar({
           title={m.sidebar.confirmTitle(chosen.length)}
           confirmLabel={m.sidebar.deleteSelected(chosen.length)}
           onConfirm={() => void remove()}
-          onCancel={() => setConfirming(false)}
+          onCancel={() => {
+            setConfirming(false);
+            // 우클릭 메뉴로 하나만 지우려다 취소하면 선택도 비움
+            if (!selecting) setSelected(new Set());
+          }}
         >
           <p className="dialog-text">
             {chosen

@@ -45,6 +45,8 @@ interface TerminalTabProps {
   /** 창 안을 누르거나 포커스가 들어오면 호출 */
   onFocus: () => void;
   pane?: PaneControls | undefined;
+  /** 처음 보여줄 화면 (SSH만). 연결은 같고 화면만 다름 */
+  initialView?: "terminal" | "files" | undefined;
   onState: (state: TabState) => void;
   onReviewKnownHosts: (host: string, port: number) => void;
   /** 앱 전체 알림 (키체인 저장 실패 등) */
@@ -113,6 +115,7 @@ export function TerminalTab({
   focused,
   onFocus,
   pane,
+  initialView,
   onState,
   onReviewKnownHosts,
   onNotice,
@@ -148,7 +151,7 @@ export function TerminalTab({
   const [status, setStatus] = useState<TabState>({ kind: "connecting" });
   /** 연결된 세션 ID (파일 화면이 SFTP를 열 때 사용) */
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [view, setView] = useState<View>(filesOnly ? "files" : "terminal");
+  const [view, setView] = useState<View>(filesOnly ? "files" : (initialView ?? "terminal"));
 
   const report = useCallback((state: TabState) => {
     setStatus(state);

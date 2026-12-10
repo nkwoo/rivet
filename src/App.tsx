@@ -29,6 +29,7 @@ import {
 import { RdpTab } from "./rdp/RdpTab.tsx";
 import { StatusBar } from "./StatusBar.tsx";
 import { subscribeToast } from "./lib/toast.ts";
+import { duplicateName } from "./lib/menu.ts";
 import { LanguageSelect } from "./components/LanguageSelect.tsx";
 import { UpdateButton, UpdateDialog, useUpdateTriggers } from "./update/UpdateDialog.tsx";
 import { messages, useI18n } from "./i18n/index.ts";
@@ -154,10 +155,11 @@ export default function App() {
     setTabStates((s) => Object.fromEntries(Object.entries(s).filter(([id]) => alive.has(id))));
   };
 
-  const openProfile = useCallback((profile: Profile) => {
+  const openProfile = useCallback((profile: Profile, opts?: { view?: "terminal" | "files" }) => {
     const id = crypto.randomUUID();
     const paneId = crypto.randomUUID();
-    setTabs((t) => [...t, { id, layout: { kind: "pane", id: paneId, profile }, focused: paneId }]);
+    const pane = { kind: "pane" as const, id: paneId, profile, ...(opts?.view ? { initialView: opts.view } : {}) };
+    setTabs((t) => [...t, { id, layout: pane, focused: paneId }]);
     setActiveTab(id);
   }, []);
 
@@ -256,6 +258,53 @@ export default function App() {
     if (failed.length > 0) showToast(m.app.deleteFailed(failed.join(", ")));
     else if (targets.length === 1 && targets[0]) showToast(m.app.deletedOne(targets[0].name));
     else showToast(m.app.deletedMany(removed.size));
+  };
+
+  /** 저장된 연결의 입력값 (설정 복사·즐겨찾기 전환에 사용) */
+  const inputOf = (p: Profile): ProfileInput => ({
+    name: p.name,
+    protocol: p.protocol,
+    host: p.host,
+    port: p.port,
+    username: p.username,
+    authMethod: p.authMethod,
+    keyPath: p.keyPath,
+    group: p.group,
+    tags: p.tags,
+    notes: p.notes,
+    favorite: p.favorite,
+    rdp: p.rdp,
+    jumpProfileId: p.jumpProfileId,
+  });
+
+  /** 설정 복사: 비밀번호는 키체인에 있어 복사하지 않습니다. 만든 뒤 바로 편집 창을 엽니다. */
+  const duplicateProfile = async (p: Profile) => {
+    try {
+      const name = duplicateName(p.name, profiles.map((x) => x.name), m.menu.copySuffix);
+      const created = await api.createProfile({ ...inputOf(p), name });
+      loadProfiles();
+      setProfileDialog({ profile: created });
+    } catch (e) {
+      showToast(errorMessage(e));
+    }
+  };
+
+  const toggleFavorite = async (p: Profile) => {
+    try {
+      await api.updateProfile(p.id, { ...inputOf(p), favorite: !p.favorite });
+      loadProfiles();
+    } catch (e) {
+      showToast(errorMessage(e));
+    }
+  };
+
+  const forgetProfileSecret = async (p: Profile) => {
+    try {
+      await api.forgetSecret(p.id);
+      showToast(m.menu.secretForgotten(p.name));
+    } catch (e) {
+      showToast(errorMessage(e));
+    }
   };
 
   const deleteProfile = async (profile: Profile) => {
@@ -396,6 +445,16 @@ export default function App() {
           onDeleteMany={removeProfiles}
           canDrag={splittable}
           onDragStart={startProfileDrag}
+          onOpenFiles={(p) => openProfile(p, { view: "files" })}
+          canSplitOpen={(p) => {
+            const target = active ? findPane(active.layout, active.focused) : null;
+            return !!target && splittable(target.profile) && splittable(p);
+          }}
+          onSplitOpen={(p, side) => active && splitTabPane(active.id, active.focused, side, p)}
+          onDuplicate={duplicateProfile}
+          onToggleFavorite={toggleFavorite}
+          onForgetSecret={forgetProfileSecret}
+          onOpenGroup={(items) => items.forEach((p) => openProfile(p))}
         />
         <main className="main">
           {tabs.length > 0 && (
@@ -446,6 +505,7 @@ export default function App() {
                         active={visible}
                         focused={p.id === t.focused}
                         onFocus={() => focusPane(t.id, p.id)}
+                        initialView={p.initialView}
                         pane={
                           splittable(p.profile)
                             ? {
