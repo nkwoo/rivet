@@ -10,6 +10,8 @@ import { CertChanged, CertPrompt, HostKeyChanged, HostKeyPrompt } from "../secur
 import { SecretPrompt } from "../profiles/SecretPrompt.tsx";
 import { FileBrowser } from "../files/FileBrowser.tsx";
 import { shellQuote } from "../lib/menu.ts";
+import { useContextMenu } from "../components/ContextMenu.tsx";
+import { copyText, notify } from "../lib/toast.ts";
 import { CloseIcon, FolderIcon, SplitDownIcon, SplitRightIcon, TerminalIcon } from "../components/Icons.tsx";
 import type { SplitDirection } from "./layout.ts";
 import { messages, useI18n } from "../i18n/index.ts";
@@ -122,6 +124,7 @@ export function TerminalTab({
   onNotice,
 }: TerminalTabProps) {
   const { m } = useI18n();
+  const openMenu = useContextMenu();
   const container = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
@@ -361,6 +364,14 @@ export function TerminalTab({
     term.current = t;
     fit.current = f;
 
+    // 우클릭은 항상 Rivet 메뉴로 씁니다. 마우스 모드(tmux·vim 등)에서도 원격 프로그램에 우클릭을 보내지 않도록
+    // xterm보다 먼저(캡처 단계) 오른쪽 버튼의 누름/뗌을 가로챕니다. contextmenu 이벤트는 그대로 발생합니다.
+    const swallowRight = (e: MouseEvent) => {
+      if (e.button === 2) e.stopPropagation();
+    };
+    el.addEventListener("mousedown", swallowRight, true);
+    el.addEventListener("mouseup", swallowRight, true);
+
     const dataSub = t.onData((data) => {
       if (!session.current) return;
       pending.current += data;
@@ -378,6 +389,8 @@ export function TerminalTab({
 
     return () => {
       disposed.current = true;
+      el.removeEventListener("mousedown", swallowRight, true);
+      el.removeEventListener("mouseup", swallowRight, true);
       window.clearTimeout(resizeTimer);
       if (session.current) void api.sshClose(session.current);
       session.current = null;
@@ -420,6 +433,46 @@ export function TerminalTab({
     pendingTarget.current = null;
     jumpSecrets.current = {};
     void connect(null, false);
+  };
+
+  const terminalMenu = (e: React.MouseEvent) => {
+    const t = term.current;
+    if (!t) return;
+    const connected = status.kind === "connected" && !!session.current;
+    openMenu(
+      e,
+      [
+        {
+          label: m.menu.copy,
+          shortcut: IS_MAC ? "⌘C" : undefined,
+          disabled: !t.hasSelection(),
+          onSelect: () => void copyText(t.getSelection()),
+        },
+        {
+          label: m.menu.paste,
+          shortcut: IS_MAC ? "⌘V" : undefined,
+          disabled: !connected,
+          onSelect: () => {
+            navigator.clipboard
+              .readText()
+              .then((text) => text && t.paste(text))
+              .catch(() => notify(m.menu.pasteFailed));
+          },
+        },
+        { label: m.menu.selectAll, onSelect: () => t.selectAll() },
+        { label: m.menu.clear, onSelect: () => t.clear() },
+        "separator",
+        ...(pane
+          ? [
+              { label: m.menu.splitPaneRight, shortcut: SPLIT_KEYS.right, onSelect: () => pane.onSplit("row") },
+              { label: m.menu.splitPaneDown, shortcut: SPLIT_KEYS.down, onSelect: () => pane.onSplit("column") },
+              { label: m.menu.closePane, onSelect: pane.onClose },
+            ]
+          : []),
+        ...(ended ? [{ label: m.menu.reconnect, onSelect: freshConnect }] : []),
+      ],
+      () => t.focus(),
+    );
   };
 
   const reconnect = (
@@ -498,7 +551,7 @@ export function TerminalTab({
       )}
       <div className="session-body">
         <div className="terminal-pane" hidden={view !== "terminal"}>
-          <div ref={container} className="terminal-host" />
+          <div ref={container} className="terminal-host" onContextMenu={terminalMenu} />
           {ended && overlay.kind === "none" && <div className="terminal-actions">{reconnect}</div>}
         </div>
         {view === "files" &&

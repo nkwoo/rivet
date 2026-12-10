@@ -14,7 +14,13 @@ import { createPortal } from "react-dom";
 import { placeMenu } from "../lib/menu.ts";
 
 export type MenuItem =
-  | { label: string; onSelect: () => void; disabled?: boolean; danger?: boolean; shortcut?: string }
+  | {
+      label: string;
+      onSelect: () => void;
+      disabled?: boolean | undefined;
+      danger?: boolean | undefined;
+      shortcut?: string | undefined;
+    }
   | "separator";
 
 type OpenMenu = (e: MouseEvent, items: MenuItem[], onClose?: () => void) => void;
