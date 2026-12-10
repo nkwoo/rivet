@@ -9,6 +9,7 @@ import { api, isApiError, toBytes, type ConnectionInfo, type Profile, type Sessi
 import { CertChanged, CertPrompt, HostKeyChanged, HostKeyPrompt } from "../security/HostKeyDialogs.tsx";
 import { SecretPrompt } from "../profiles/SecretPrompt.tsx";
 import { FileBrowser } from "../files/FileBrowser.tsx";
+import { shellQuote } from "../lib/menu.ts";
 import { CloseIcon, FolderIcon, SplitDownIcon, SplitRightIcon, TerminalIcon } from "../components/Icons.tsx";
 import type { SplitDirection } from "./layout.ts";
 import { messages, useI18n } from "../i18n/index.ts";
@@ -152,6 +153,13 @@ export function TerminalTab({
   /** 연결된 세션 ID (파일 화면이 SFTP를 열 때 사용) */
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [view, setView] = useState<View>(filesOnly ? "files" : (initialView ?? "terminal"));
+
+  /** 파일 화면에서 고른 원격 폴더로 셸을 옮기고 터미널 화면으로 돌아갑니다. 셸 상태는 확인하지 않습니다. */
+  const cdInTerminal = (path: string) => {
+    pending.current += `cd ${shellQuote(path)}\r`;
+    void flush();
+    setView("terminal");
+  };
 
   const report = useCallback((state: TabState) => {
     setStatus(state);
@@ -495,7 +503,13 @@ export function TerminalTab({
         </div>
         {view === "files" &&
           (sessionId ? (
-            <FileBrowser key={sessionId} sessionId={sessionId} profile={profile} active={active} />
+            <FileBrowser
+              key={sessionId}
+              sessionId={sessionId}
+              profile={profile}
+              active={active}
+              onCdInTerminal={filesOnly || ended ? undefined : cdInTerminal}
+            />
           ) : (
             <div className="session-placeholder">
               <p className={status.kind === "error" ? "status-error" : "muted"}>
