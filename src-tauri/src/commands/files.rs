@@ -33,6 +33,41 @@ pub async fn local_list(path: String) -> CmdResult<Listing> {
     Ok(listing)
 }
 
+/// 로컬 `dir` 안에 새 폴더를 만듭니다.
+#[tauri::command]
+pub async fn local_mkdir(dir: String, name: String) -> CmdResult<()> {
+    check_path(&dir)?;
+    tauri::async_runtime::spawn_blocking(move || local::mkdir(&dir, &name))
+        .await
+        .map_err(|e| Error::Invalid(e.to_string()))?
+        .map_err(Error::from)?;
+    Ok(())
+}
+
+/// 로컬 파일을 OS 기본 앱으로 엽니다. opener 플러그인의 웹뷰 권한은 열지 않고 이 명령만 노출합니다.
+#[tauri::command]
+pub async fn local_open(path: String) -> CmdResult<()> {
+    check_path(&path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        tauri_plugin_opener::open_path(&path, None::<&str>)
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))?
+    .map_err(|e| Error::Invalid(e.to_string()))?;
+    Ok(())
+}
+
+/// 로컬 항목을 Finder/탐색기에서 선택한 상태로 엽니다.
+#[tauri::command]
+pub async fn local_reveal(path: String) -> CmdResult<()> {
+    check_path(&path)?;
+    tauri::async_runtime::spawn_blocking(move || tauri_plugin_opener::reveal_item_in_dir(&path))
+        .await
+        .map_err(|e| Error::Invalid(e.to_string()))?
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    Ok(())
+}
+
 /// 세션의 SSH 연결에 SFTP를 열고 시작 폴더를 돌려줍니다.
 #[tauri::command]
 pub async fn sftp_open(state: State<'_, AppState>, session_id: String) -> CmdResult<String> {

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use crate::protocols::{EntryKind, FsEntry, FsError, Listing, MAX_LIST_ENTRIES};
+use crate::transfer::paths::{local_target, NameRules};
 
 pub fn home() -> Result<String, FsError> {
     std::env::home_dir()
@@ -88,6 +89,12 @@ pub fn list(path: &str) -> Result<Listing, FsError> {
     })
 }
 
+/// `dir` 안에 새 폴더 `name`을 만듭니다. 이름은 폴더 밖을 가리킬 수 없습니다.
+pub fn mkdir(dir: &str, name: &str) -> Result<(), FsError> {
+    let target = local_target(Path::new(dir), name, NameRules::current())?;
+    std::fs::create_dir(target).map_err(map_io)
+}
+
 pub fn map_io(e: std::io::Error) -> FsError {
     match e.kind() {
         std::io::ErrorKind::NotFound => FsError::NotFound,
@@ -100,6 +107,25 @@ pub fn map_io(e: std::io::Error) -> FsError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mkdir_creates_folder_and_reports_existing() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().to_str().unwrap();
+        mkdir(d, "new").unwrap();
+        assert!(dir.path().join("new").is_dir());
+        assert!(matches!(mkdir(d, "new"), Err(FsError::AlreadyExists)));
+    }
+
+    #[test]
+    fn mkdir_rejects_names_that_leave_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().to_str().unwrap();
+        for bad in ["", ".", "..", "../x", "a/b"] {
+            assert!(mkdir(d, bad).is_err(), "{bad:?}");
+        }
+        assert!(!dir.path().parent().unwrap().join("x").exists());
+    }
 
     #[test]
     fn lists_folder_without_following_symlinks() {
