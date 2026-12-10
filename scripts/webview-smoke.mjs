@@ -95,6 +95,25 @@ try {
     .then(() => true)
     .catch(() => false);
   if (!rendered) failures.push("#root is empty: the app did not render");
+
+  // 웹뷰 기본 우클릭 메뉴는 막고, 입력칸에서는 OS 메뉴(잘라내기/복사/붙여넣기)를 그대로 둡니다.
+  if (rendered) {
+    const menu = await page.evaluate(() => {
+      const fire = (el) => {
+        const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+        el.dispatchEvent(ev);
+        return ev.defaultPrevented;
+      };
+      const input = document.querySelector("input");
+      return {
+        app: fire(document.getElementById("root").firstElementChild),
+        input: input ? fire(input) : null,
+      };
+    });
+    if (!menu.app) failures.push("default context menu not suppressed");
+    if (menu.input === null) failures.push("no input on the first screen to check the context menu");
+    else if (menu.input) failures.push("input context menu was suppressed");
+  }
 } finally {
   await browser.close();
   server.close();

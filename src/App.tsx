@@ -28,6 +28,7 @@ import {
 } from "./terminal/layout.ts";
 import { RdpTab } from "./rdp/RdpTab.tsx";
 import { StatusBar } from "./StatusBar.tsx";
+import { subscribeToast } from "./lib/toast.ts";
 import { LanguageSelect } from "./components/LanguageSelect.tsx";
 import { UpdateButton, UpdateDialog, useUpdateTriggers } from "./update/UpdateDialog.tsx";
 import { messages, useI18n } from "./i18n/index.ts";
@@ -93,6 +94,19 @@ export default function App() {
   const showToast = useCallback((message: string) => {
     setToast(message);
     window.setTimeout(() => setToast((t) => (t === message ? null : t)), 4000);
+  }, []);
+
+  useEffect(() => subscribeToast(showToast), [showToast]);
+
+  // 웹뷰 기본 우클릭 메뉴(새로고침·검사 등)를 막습니다. 입력칸은 OS 메뉴(잘라내기/복사/붙여넣기)를 그대로 둡니다.
+  useEffect(() => {
+    const onMenu = (e: MouseEvent) => {
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest("input, textarea, [contenteditable]:not([contenteditable='false'])")) return;
+      e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onMenu);
+    return () => window.removeEventListener("contextmenu", onMenu);
   }, []);
 
   const loadProfiles = useCallback(() => {

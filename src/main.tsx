@@ -6,6 +6,7 @@ import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "./styles.css";
 import App from "./App.tsx";
+import { ContextMenuProvider } from "./components/ContextMenu.tsx";
 
 const root = document.getElementById("root");
 if (!root) {
@@ -14,6 +15,8 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <ContextMenuProvider>
+      <App />
+    </ContextMenuProvider>
   </StrictMode>,
 );
