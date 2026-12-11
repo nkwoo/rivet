@@ -3,6 +3,7 @@ import type { FsEntry, Listing } from "../lib/api.ts";
 import { ArrowUpIcon, FileIcon, FolderIcon, LinkIcon, RefreshIcon } from "../components/Icons.tsx";
 import { formatDate, formatPermissions, formatSize } from "./transfers.ts";
 import { useI18n } from "../i18n/index.ts";
+import { contextSelection } from "../lib/menu.ts";
 
 export type Side = "local" | "remote";
 
@@ -31,6 +32,10 @@ interface FilePaneProps {
   /** 파일을 두 번 누르면 반대쪽으로 전송 */
   onActivateFile: (entry: FsEntry) => void;
   onDragStart: (e: PointerEvent, names: string[]) => void;
+  /** 행을 우클릭함. `selection`은 메뉴가 적용될 선택 (이미 onSelect로 반영됨) */
+  onRowMenu: (e: React.MouseEvent, entry: FsEntry, selection: Set<string>) => void;
+  /** 행이 아닌 빈 곳을 우클릭함 */
+  onEmptyMenu: (e: React.MouseEvent) => void;
 }
 
 function sortEntries(entries: FsEntry[]): FsEntry[] {
@@ -60,6 +65,8 @@ export function FilePane({
   onRefresh,
   onActivateFile,
   onDragStart,
+  onRowMenu,
+  onEmptyMenu,
 }: FilePaneProps) {
   const { m } = useI18n();
   const { listing, loading, error, selected } = pane;
@@ -97,6 +104,17 @@ export function FilePane({
     } else {
       onSelect(new Set([entry.name]));
     }
+  };
+
+  // 선택되지 않은 행을 우클릭하면 그 행만 선택하고, 선택된 행이면 선택을 유지
+  const rowMenu = (e: React.MouseEvent, entry: FsEntry) => {
+    const next = contextSelection(selected, entry.name);
+    if (!selected.has(entry.name)) {
+      anchor.current = entry.name;
+      onSelect(next);
+    }
+    body.current?.focus({ preventScroll: true });
+    onRowMenu(e, entry, next);
   };
 
   const pointerDown = (e: PointerEvent, entry: FsEntry) => {
@@ -182,7 +200,16 @@ export function FilePane({
         </button>
       </div>
 
-      <div ref={body} className="pane-body" tabIndex={0} onKeyDown={keyDown} aria-busy={loading}>
+      <div
+        ref={body}
+        className="pane-body"
+        tabIndex={0}
+        onKeyDown={keyDown}
+        aria-busy={loading}
+        onContextMenu={(e) => {
+          if (listing && !(e.target as Element).closest("tbody tr")) onEmptyMenu(e);
+        }}
+      >
         {error ? (
           <p className="pane-message pane-error">{error}</p>
         ) : !listing ? (
@@ -215,6 +242,7 @@ export function FilePane({
                       body.current?.focus({ preventScroll: true });
                     }}
                     onDoubleClick={() => open(entry)}
+                    onContextMenu={(e) => rowMenu(e, entry)}
                     onPointerDown={(e) => pointerDown(e, entry)}
                   >
                     <td>

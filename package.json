@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.2.3",
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
   "license": "MIT OR Apache-2.0",
   "scripts": {
     "dev": "vite",
@@ -10,7 +13,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "tauri": "tauri",
-    "test:webview": "node scripts/webview-smoke.mjs"
+    "test:webview": "node scripts/webview-smoke.mjs",
+    "test": "node --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
     "@fontsource/archivo": "5.3.0",

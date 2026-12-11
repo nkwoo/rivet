@@ -28,6 +28,9 @@ import {
 } from "./terminal/layout.ts";
 import { RdpTab } from "./rdp/RdpTab.tsx";
 import { StatusBar } from "./StatusBar.tsx";
+import { subscribeToast } from "./lib/toast.ts";
+import { duplicateName, liveCount } from "./lib/menu.ts";
+import { ConfirmDialog } from "./components/ConfirmDialog.tsx";
 import { LanguageSelect } from "./components/LanguageSelect.tsx";
 import { UpdateButton, UpdateDialog, useUpdateTriggers } from "./update/UpdateDialog.tsx";
 import { messages, useI18n } from "./i18n/index.ts";
@@ -82,6 +85,10 @@ export default function App() {
   /** 창(pane) ID별 연결 상태 */
   const [tabStates, setTabStates] = useState<Record<string, TabState>>({});
   const [profileDrag, setProfileDrag] = useState<ProfileDrag | null>(null);
+  /** 창 ID별 다시 연결 요청 횟수 (탭 메뉴의 "다시 연결") */
+  const [reconnectNonce, setReconnectNonce] = useState<Record<string, number>>({});
+  /** 연결된 세션이 있는 여러 탭을 닫기 전 확인 */
+  const [closeConfirm, setCloseConfirm] = useState<{ ids: string[]; live: number } | null>(null);
   const [profileDialog, setProfileDialog] = useState<ProfileDialogState>(null);
   const [knownHosts, setKnownHosts] = useState<KnownHostsState>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -93,6 +100,19 @@ export default function App() {
   const showToast = useCallback((message: string) => {
     setToast(message);
     window.setTimeout(() => setToast((t) => (t === message ? null : t)), 4000);
+  }, []);
+
+  useEffect(() => subscribeToast(showToast), [showToast]);
+
+  // 웹뷰 기본 우클릭 메뉴(새로고침·검사 등)를 막습니다. 입력칸은 OS 메뉴(잘라내기/복사/붙여넣기)를 그대로 둡니다.
+  useEffect(() => {
+    const onMenu = (e: MouseEvent) => {
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest("input, textarea, [contenteditable]:not([contenteditable='false'])")) return;
+      e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onMenu);
+    return () => window.removeEventListener("contextmenu", onMenu);
   }, []);
 
   const loadProfiles = useCallback(() => {
@@ -140,10 +160,11 @@ export default function App() {
     setTabStates((s) => Object.fromEntries(Object.entries(s).filter(([id]) => alive.has(id))));
   };
 
-  const openProfile = useCallback((profile: Profile) => {
+  const openProfile = useCallback((profile: Profile, opts?: { view?: "terminal" | "files" }) => {
     const id = crypto.randomUUID();
     const paneId = crypto.randomUUID();
-    setTabs((t) => [...t, { id, layout: { kind: "pane", id: paneId, profile }, focused: paneId }]);
+    const pane = { kind: "pane" as const, id: paneId, profile, ...(opts?.view ? { initialView: opts.view } : {}) };
+    setTabs((t) => [...t, { id, layout: pane, focused: paneId }]);
     setActiveTab(id);
   }, []);
 
@@ -153,6 +174,39 @@ export default function App() {
     setTabs(next);
     if (id === activeTab) setActiveTab(next[Math.min(index, next.length - 1)]?.id ?? null);
     pruneStates(next);
+  };
+
+  /** 여러 탭을 한 번에 닫습니다. */
+  const closeTabsNow = (ids: string[]) => {
+    const drop = new Set(ids);
+    const index = tabs.findIndex((t) => t.id === activeTab);
+    const next = tabs.filter((t) => !drop.has(t.id));
+    setTabs(next);
+    if (activeTab && drop.has(activeTab)) {
+      setActiveTab(next[Math.min(index, next.length - 1)]?.id ?? null);
+    }
+    pruneStates(next);
+  };
+
+  /** 닫히는 탭에 연결된(또는 연결 중인) 창이 있으면 먼저 확인합니다. */
+  const closeMany = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const drop = new Set(ids);
+    const states = tabs
+      .filter((t) => drop.has(t.id))
+      .flatMap((t) => paneList(t.layout).map((p) => tabStates[p.id]?.kind));
+    const live = liveCount(states);
+    if (live === 0) closeTabsNow(ids);
+    else setCloseConfirm({ ids, live });
+  };
+
+  const endedPanes = (tabId: string) => {
+    const tab = tabs.find((t) => t.id === tabId);
+    if (!tab) return [];
+    return paneList(tab.layout).filter((p) => {
+      const kind = tabStates[p.id]?.kind;
+      return kind === "closed" || kind === "error";
+    });
   };
 
   /** 창 하나를 닫습니다. 탭의 마지막 창이면 탭을 닫습니다. */
@@ -242,6 +296,53 @@ export default function App() {
     if (failed.length > 0) showToast(m.app.deleteFailed(failed.join(", ")));
     else if (targets.length === 1 && targets[0]) showToast(m.app.deletedOne(targets[0].name));
     else showToast(m.app.deletedMany(removed.size));
+  };
+
+  /** 저장된 연결의 입력값 (설정 복사·즐겨찾기 전환에 사용) */
+  const inputOf = (p: Profile): ProfileInput => ({
+    name: p.name,
+    protocol: p.protocol,
+    host: p.host,
+    port: p.port,
+    username: p.username,
+    authMethod: p.authMethod,
+    keyPath: p.keyPath,
+    group: p.group,
+    tags: p.tags,
+    notes: p.notes,
+    favorite: p.favorite,
+    rdp: p.rdp,
+    jumpProfileId: p.jumpProfileId,
+  });
+
+  /** 설정 복사: 비밀번호는 키체인에 있어 복사하지 않습니다. 만든 뒤 바로 편집 창을 엽니다. */
+  const duplicateProfile = async (p: Profile) => {
+    try {
+      const name = duplicateName(p.name, profiles.map((x) => x.name), m.menu.copySuffix);
+      const created = await api.createProfile({ ...inputOf(p), name });
+      loadProfiles();
+      setProfileDialog({ profile: created });
+    } catch (e) {
+      showToast(errorMessage(e));
+    }
+  };
+
+  const toggleFavorite = async (p: Profile) => {
+    try {
+      await api.updateProfile(p.id, { ...inputOf(p), favorite: !p.favorite });
+      loadProfiles();
+    } catch (e) {
+      showToast(errorMessage(e));
+    }
+  };
+
+  const forgetProfileSecret = async (p: Profile) => {
+    try {
+      await api.forgetSecret(p.id);
+      showToast(m.menu.secretForgotten(p.name));
+    } catch (e) {
+      showToast(errorMessage(e));
+    }
   };
 
   const deleteProfile = async (profile: Profile) => {
@@ -382,6 +483,16 @@ export default function App() {
           onDeleteMany={removeProfiles}
           canDrag={splittable}
           onDragStart={startProfileDrag}
+          onOpenFiles={(p) => openProfile(p, { view: "files" })}
+          canSplitOpen={(p) => {
+            const target = active ? findPane(active.layout, active.focused) : null;
+            return !!target && splittable(target.profile) && splittable(p);
+          }}
+          onSplitOpen={(p, side) => active && splitTabPane(active.id, active.focused, side, p)}
+          onDuplicate={duplicateProfile}
+          onToggleFavorite={toggleFavorite}
+          onForgetSecret={forgetProfileSecret}
+          onOpenGroup={(items) => items.forEach((p) => openProfile(p))}
         />
         <main className="main">
           {tabs.length > 0 && (
@@ -391,6 +502,23 @@ export default function App() {
               onSelect={setActiveTab}
               onClose={closeTab}
               onNew={() => setProfileDialog({ profile: null })}
+              onCloseOthers={(id) => closeMany(tabs.filter((t) => t.id !== id).map((t) => t.id))}
+              onCloseRight={(id) =>
+                closeMany(tabs.slice(tabs.findIndex((t) => t.id === id) + 1).map((t) => t.id))
+              }
+              onDuplicate={(id) => {
+                const tab = tabs.find((t) => t.id === id);
+                const pane = tab ? (findPane(tab.layout, tab.focused) ?? paneList(tab.layout)[0]) : null;
+                if (pane) openProfile(pane.profile);
+              }}
+              canReconnect={(id) => endedPanes(id).length > 0}
+              onReconnect={(id) =>
+                setReconnectNonce((n) => {
+                  const next = { ...n };
+                  for (const p of endedPanes(id)) next[p.id] = (next[p.id] ?? 0) + 1;
+                  return next;
+                })
+              }
             />
           )}
           <div className="terminals">
@@ -425,6 +553,7 @@ export default function App() {
                         onReviewKnownHosts={(host, port) => setKnownHosts({ highlight: { host, port } })}
                         onNotice={showToast}
                         onImmersive={setImmersive}
+                        reconnectNonce={reconnectNonce[p.id]}
                       />
                     ) : (
                       <TerminalTab
@@ -432,6 +561,8 @@ export default function App() {
                         active={visible}
                         focused={p.id === t.focused}
                         onFocus={() => focusPane(t.id, p.id)}
+                        initialView={p.initialView}
+                        reconnectNonce={reconnectNonce[p.id]}
                         pane={
                           splittable(p.profile)
                             ? {
@@ -484,6 +615,19 @@ export default function App() {
         <div className="drag-ghost" style={{ left: profileDrag.x + 14, top: profileDrag.y + 10 }} aria-hidden="true">
           {profileDrag.target ? m.app.dropToSplit(profileDrag.profile.name) : profileDrag.profile.name}
         </div>
+      )}
+      {closeConfirm && (
+        <ConfirmDialog
+          title={m.menu.closeTabsTitle}
+          confirmLabel={m.menu.closeTabsButton}
+          onConfirm={() => {
+            closeTabsNow(closeConfirm.ids);
+            setCloseConfirm(null);
+          }}
+          onCancel={() => setCloseConfirm(null)}
+        >
+          <p className="dialog-text">{m.menu.closeTabsConfirm(closeConfirm.live)}</p>
+        </ConfirmDialog>
       )}
       {toast && (
         <div role="status" className="toast">

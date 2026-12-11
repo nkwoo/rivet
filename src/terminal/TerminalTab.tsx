@@ -9,6 +9,9 @@ import { api, isApiError, toBytes, type ConnectionInfo, type Profile, type Sessi
 import { CertChanged, CertPrompt, HostKeyChanged, HostKeyPrompt } from "../security/HostKeyDialogs.tsx";
 import { SecretPrompt } from "../profiles/SecretPrompt.tsx";
 import { FileBrowser } from "../files/FileBrowser.tsx";
+import { hasControlChars, shellQuote } from "../lib/menu.ts";
+import { useContextMenu } from "../components/ContextMenu.tsx";
+import { copyText, notify } from "../lib/toast.ts";
 import { CloseIcon, FolderIcon, SplitDownIcon, SplitRightIcon, TerminalIcon } from "../components/Icons.tsx";
 import type { SplitDirection } from "./layout.ts";
 import { messages, useI18n } from "../i18n/index.ts";
@@ -45,6 +48,10 @@ interface TerminalTabProps {
   /** 창 안을 누르거나 포커스가 들어오면 호출 */
   onFocus: () => void;
   pane?: PaneControls | undefined;
+  /** 처음 보여줄 화면 (SSH만). 연결은 같고 화면만 다름 */
+  initialView?: "terminal" | "files" | undefined;
+  /** 값이 바뀌면 (연결이 끊긴 상태일 때) 다시 연결합니다. 탭 메뉴의 "다시 연결"에서 사용 */
+  reconnectNonce?: number | undefined;
   onState: (state: TabState) => void;
   onReviewKnownHosts: (host: string, port: number) => void;
   /** 앱 전체 알림 (키체인 저장 실패 등) */
@@ -113,11 +120,14 @@ export function TerminalTab({
   focused,
   onFocus,
   pane,
+  initialView,
+  reconnectNonce,
   onState,
   onReviewKnownHosts,
   onNotice,
 }: TerminalTabProps) {
   const { m } = useI18n();
+  const openMenu = useContextMenu();
   const container = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
@@ -148,7 +158,16 @@ export function TerminalTab({
   const [status, setStatus] = useState<TabState>({ kind: "connecting" });
   /** 연결된 세션 ID (파일 화면이 SFTP를 열 때 사용) */
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [view, setView] = useState<View>(filesOnly ? "files" : "terminal");
+  const [view, setView] = useState<View>(filesOnly ? "files" : (initialView ?? "terminal"));
+
+  /** 파일 화면에서 고른 원격 폴더로 셸을 옮기고 터미널 화면으로 돌아갑니다. 셸 상태는 확인하지 않습니다. */
+  const cdInTerminal = (path: string) => {
+    // 제어 문자는 따옴표를 벗어나므로 보내지 않음 (메뉴에서도 숨김)
+    if (hasControlChars(path)) return;
+    pending.current += `cd ${shellQuote(path)}\r`;
+    void flush();
+    setView("terminal");
+  };
 
   const report = useCallback((state: TabState) => {
     setStatus(state);
@@ -350,6 +369,14 @@ export function TerminalTab({
     term.current = t;
     fit.current = f;
 
+    // 우클릭은 항상 Rivet 메뉴로 씁니다. 마우스 모드(tmux·vim 등)에서도 원격 프로그램에 우클릭을 보내지 않도록
+    // xterm보다 먼저(캡처 단계) 오른쪽 버튼의 누름/뗌을 가로챕니다. contextmenu 이벤트는 그대로 발생합니다.
+    const swallowRight = (e: MouseEvent) => {
+      if (e.button === 2) e.stopPropagation();
+    };
+    el.addEventListener("mousedown", swallowRight, true);
+    el.addEventListener("mouseup", swallowRight, true);
+
     const dataSub = t.onData((data) => {
       if (!session.current) return;
       pending.current += data;
@@ -367,6 +394,8 @@ export function TerminalTab({
 
     return () => {
       disposed.current = true;
+      el.removeEventListener("mousedown", swallowRight, true);
+      el.removeEventListener("mouseup", swallowRight, true);
       window.clearTimeout(resizeTimer);
       if (session.current) void api.sshClose(session.current);
       session.current = null;
@@ -409,6 +438,55 @@ export function TerminalTab({
     pendingTarget.current = null;
     jumpSecrets.current = {};
     void connect(null, false);
+  };
+
+  const lastNonce = useRef(reconnectNonce);
+  useEffect(() => {
+    if (reconnectNonce === lastNonce.current) return;
+    lastNonce.current = reconnectNonce;
+    if (ended) freshConnect();
+    // freshConnect는 매 렌더 새로 만들어지므로 값 변화에만 반응
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reconnectNonce]);
+
+  const terminalMenu = (e: React.MouseEvent) => {
+    const t = term.current;
+    if (!t) return;
+    const connected = status.kind === "connected" && !!session.current;
+    openMenu(
+      e,
+      [
+        {
+          label: m.menu.copy,
+          shortcut: IS_MAC ? "⌘C" : undefined,
+          disabled: !t.hasSelection(),
+          onSelect: () => void copyText(t.getSelection()),
+        },
+        {
+          label: m.menu.paste,
+          shortcut: IS_MAC ? "⌘V" : undefined,
+          disabled: !connected,
+          onSelect: () => {
+            navigator.clipboard
+              .readText()
+              .then((text) => text && t.paste(text))
+              .catch(() => notify(m.menu.pasteFailed));
+          },
+        },
+        { label: m.menu.selectAll, onSelect: () => t.selectAll() },
+        { label: m.menu.clear, onSelect: () => t.clear() },
+        "separator",
+        ...(pane
+          ? [
+              { label: m.menu.splitPaneRight, shortcut: SPLIT_KEYS.right, onSelect: () => pane.onSplit("row") },
+              { label: m.menu.splitPaneDown, shortcut: SPLIT_KEYS.down, onSelect: () => pane.onSplit("column") },
+              { label: m.menu.closePane, onSelect: pane.onClose },
+            ]
+          : []),
+        ...(ended ? [{ label: m.menu.reconnect, onSelect: freshConnect }] : []),
+      ],
+      () => t.focus(),
+    );
   };
 
   const reconnect = (
@@ -487,12 +565,18 @@ export function TerminalTab({
       )}
       <div className="session-body">
         <div className="terminal-pane" hidden={view !== "terminal"}>
-          <div ref={container} className="terminal-host" />
+          <div ref={container} className="terminal-host" onContextMenu={terminalMenu} />
           {ended && overlay.kind === "none" && <div className="terminal-actions">{reconnect}</div>}
         </div>
         {view === "files" &&
           (sessionId ? (
-            <FileBrowser key={sessionId} sessionId={sessionId} profile={profile} active={active} />
+            <FileBrowser
+              key={sessionId}
+              sessionId={sessionId}
+              profile={profile}
+              active={active}
+              onCdInTerminal={filesOnly || ended ? undefined : cdInTerminal}
+            />
           ) : (
             <div className="session-placeholder">
               <p className={status.kind === "error" ? "status-error" : "muted"}>

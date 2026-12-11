@@ -1,6 +1,7 @@
 import { CloseIcon, PlusIcon } from "../components/Icons.tsx";
 import { useI18n } from "../i18n/index.ts";
 import { findPane, paneList, type PaneNode } from "./layout.ts";
+import { useContextMenu } from "../components/ContextMenu.tsx";
 
 export interface TabInfo {
   id: string;
@@ -16,19 +17,50 @@ interface TabBarProps {
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onNew: () => void;
+  onCloseOthers: (id: string) => void;
+  onCloseRight: (id: string) => void;
+  onDuplicate: (id: string) => void;
+  onReconnect: (id: string) => void;
+  /** 탭 안에 연결이 끊긴 창이 있는지 */
+  canReconnect: (id: string) => boolean;
 }
 
-export function TabBar({ tabs, activeId, onSelect, onClose, onNew }: TabBarProps) {
+export function TabBar({
+  tabs,
+  activeId,
+  onSelect,
+  onClose,
+  onNew,
+  onCloseOthers,
+  onCloseRight,
+  onDuplicate,
+  onReconnect,
+  canReconnect,
+}: TabBarProps) {
   const { m } = useI18n();
+  const openMenu = useContextMenu();
+  const tabMenu = (e: React.MouseEvent, id: string, index: number) =>
+    openMenu(e, [
+      { label: m.menu.closeTab, onSelect: () => onClose(id) },
+      { label: m.menu.closeOthers, disabled: tabs.length < 2, onSelect: () => onCloseOthers(id) },
+      { label: m.menu.closeRight, disabled: index >= tabs.length - 1, onSelect: () => onCloseRight(id) },
+      "separator",
+      { label: m.menu.duplicateTab, onSelect: () => onDuplicate(id) },
+      { label: m.menu.reconnect, disabled: !canReconnect(id), onSelect: () => onReconnect(id) },
+    ]);
   return (
     <div role="tablist" aria-label={m.tabs.label} className="tabbar">
-      {tabs.map((t) => {
+      {tabs.map((t, index) => {
         const selected = t.id === activeId;
         const panes = paneList(t.layout);
         const profile = (findPane(t.layout, t.focused) ?? panes[0])?.profile;
         if (!profile) return null;
         return (
-          <div key={t.id} className={`tab ${selected ? "is-active" : ""}`}>
+          <div
+            key={t.id}
+            className={`tab ${selected ? "is-active" : ""}`}
+            onContextMenu={(e) => tabMenu(e, t.id, index)}
+          >
             <button
               type="button"
               role="tab"

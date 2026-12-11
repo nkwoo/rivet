@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use crate::protocols::{EntryKind, FsEntry, FsError, Listing, MAX_LIST_ENTRIES};
+use crate::transfer::paths::{local_target, NameRules};
 
 pub fn home() -> Result<String, FsError> {
     std::env::home_dir()
@@ -88,6 +89,47 @@ pub fn list(path: &str) -> Result<Listing, FsError> {
     })
 }
 
+/// `dir` 안에 새 폴더 `name`을 만듭니다. 이름은 폴더 밖을 가리킬 수 없습니다.
+pub fn mkdir(dir: &str, name: &str) -> Result<(), FsError> {
+    let target = local_target(Path::new(dir), name, NameRules::current())?;
+    std::fs::create_dir(target).map_err(map_io)
+}
+
+/// `local_open`/`local_reveal`이 OS에 넘길 수 있는 대상
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenKind {
+    /// 기본 앱으로 열기: 실제 파일만
+    File,
+    /// 파일 관리자에서 보기: 존재하는 항목이면 무엇이든
+    Reveal,
+}
+
+/// 웹뷰가 보낸 문자열을 OS 열기 함수에 넘기기 전에 검사합니다.
+/// URL·상대 경로·네트워크 경로(Windows UNC)·없는 항목은 거부하고, 열기는 일반 파일만 허용합니다.
+pub fn open_target(path: &str, kind: OpenKind) -> Result<PathBuf, FsError> {
+    let p = Path::new(path);
+    if !p.is_absolute() {
+        return Err(FsError::NotFound);
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        if let Some(Component::Prefix(prefix)) = p.components().next() {
+            if matches!(
+                prefix.kind(),
+                Prefix::UNC(..) | Prefix::VerbatimUNC(..) | Prefix::DeviceNS(..)
+            ) {
+                return Err(FsError::PermissionDenied);
+            }
+        }
+    }
+    let meta = std::fs::symlink_metadata(p).map_err(map_io)?;
+    if kind == OpenKind::File && !meta.is_file() {
+        return Err(FsError::NotFound);
+    }
+    Ok(p.to_path_buf())
+}
+
 pub fn map_io(e: std::io::Error) -> FsError {
     match e.kind() {
         std::io::ErrorKind::NotFound => FsError::NotFound,
@@ -100,6 +142,59 @@ pub fn map_io(e: std::io::Error) -> FsError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_target_requires_existing_absolute_local_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, b"x").unwrap();
+        let f = file.to_str().unwrap();
+        let d = dir.path().to_str().unwrap();
+
+        assert!(open_target(f, OpenKind::File).is_ok());
+        assert!(open_target(d, OpenKind::Reveal).is_ok());
+        assert!(open_target(f, OpenKind::Reveal).is_ok());
+        // 폴더는 "프로그램으로 열기" 대상이 아님
+        assert!(open_target(d, OpenKind::File).is_err());
+        // URL, 상대 경로, 없는 경로는 거부
+        for bad in [
+            "https://example.com",
+            "smb://host/share",
+            "a.txt",
+            "./a.txt",
+        ] {
+            assert!(open_target(bad, OpenKind::File).is_err(), "{bad}");
+            assert!(open_target(bad, OpenKind::Reveal).is_err(), "{bad}");
+        }
+        let missing = dir.path().join("missing");
+        assert!(open_target(missing.to_str().unwrap(), OpenKind::Reveal).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn open_target_rejects_network_paths() {
+        assert!(open_target(r"\\host\share\x.exe", OpenKind::File).is_err());
+        assert!(open_target(r"\\?\UNC\host\share\x", OpenKind::Reveal).is_err());
+    }
+
+    #[test]
+    fn mkdir_creates_folder_and_reports_existing() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().to_str().unwrap();
+        mkdir(d, "new").unwrap();
+        assert!(dir.path().join("new").is_dir());
+        assert!(matches!(mkdir(d, "new"), Err(FsError::AlreadyExists)));
+    }
+
+    #[test]
+    fn mkdir_rejects_names_that_leave_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().to_str().unwrap();
+        for bad in ["", ".", "..", "../x", "a/b"] {
+            assert!(mkdir(d, bad).is_err(), "{bad:?}");
+        }
+        assert!(!dir.path().parent().unwrap().join("x").exists());
+    }
 
     #[test]
     fn lists_folder_without_following_symlinks() {

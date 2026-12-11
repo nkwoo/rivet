@@ -48,6 +48,8 @@ jobs:
 
       - run: npm ci
       - run: npm run typecheck
+      # 프론트엔드 단위 테스트 (node --test, .ts 직접 실행에 Node 22.18 이상 필요)
+      - run: npm test
       - run: npm run build
 
       - name: cargo fmt
