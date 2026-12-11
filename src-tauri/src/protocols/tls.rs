@@ -160,6 +160,10 @@ impl ServerCertVerifier for PinningVerifier {
 pub fn client_config(
     pinned: Option<String>,
 ) -> Result<(Arc<ClientConfig>, Arc<PinningVerifier>), rustls::Error> {
+    // rustls 0.23.48부터 ring 공급자는 "post-quantum 미지원" 이유로 deprecated입니다.
+    // 취약점이 아니며, Windows 빌드에 cmake/NASM이 필요 없도록 russh·suppaftp와 같은 ring을 유지합니다.
+    // aws-lc-rs(X25519MLKEM768) 전환은 백엔드 전체를 바꿀 때 함께 검토합니다.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let platform = rustls_platform_verifier::Verifier::new(provider.clone())?;
     let verifier = Arc::new(PinningVerifier::new(Arc::new(platform), pinned));

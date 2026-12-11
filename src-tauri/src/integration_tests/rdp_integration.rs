@@ -189,14 +189,15 @@ fn tls_identity(name: &str) -> (tokio_rustls::TlsAcceptor, Vec<u8>) {
     let cert = CertificateDer::from_pem_file(fixture(&format!("{name}_cert.pem"))).unwrap();
     let key = PrivateKeyDer::from_pem_file(fixture(&format!("{name}_key.pem"))).unwrap();
     let pub_key = crate::protocols::rdp::public_key(&cert).unwrap();
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_no_client_auth()
-    .with_single_cert(vec![cert], key)
-    .unwrap();
+    // 앱 코드(protocols::tls)와 같은 ring 공급자. deprecated 사유는 그쪽 주석 참고.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key)
+        .unwrap();
     (tokio_rustls::TlsAcceptor::from(Arc::new(config)), pub_key)
 }
 
