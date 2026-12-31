@@ -10,6 +10,9 @@ Each connection opens in a new tab. <kbd>⌘W</kbd> closes the tab; if a dialog 
 
 Choose **Files** in the tab's **View** switch to use [file transfer](./files) over the same SSH connection, without signing in again.
 
+Right-click a tab to close other tabs or tabs to the right, duplicate it, or reconnect.
+Right-click the terminal to copy, paste, clear the screen or split. Right-click always opens the Rivet menu, even in tmux or vim mouse mode, and is not sent to the remote program.
+
 ## Split panes
 
 SSH terminal tabs can be split left/right or top/bottom, and panes can be split again.

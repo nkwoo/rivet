@@ -33,6 +33,11 @@ Click a connection in the sidebar. <kbd>⌘K</kbd> (Windows <kbd>Ctrl+K</kbd>) j
 For an SSH server you have not connected to before, Rivet shows the host key fingerprint. Click **Trust and connect** only if it
 matches the fingerprint from the server administrator or from the server itself. See [Security](./security).
 
+### Right-click menu
+
+Right-click a connection to open it in a split, edit or duplicate it, copy its address or SSH command, mark it as a favorite, forget its saved password or delete it.
+Duplicating does not copy the saved password. Right-click a group name to connect to or select everything in the group.
+
 ## Import ~/.ssh/config
 
 **Import ~/.ssh/config** in the sidebar brings in the hosts from your OpenSSH config at once.
