@@ -71,6 +71,15 @@ try {
       convertFileSrc: (p) => p,
       invoke: async (cmd) => {
         if (cmd === "plugin:event|listen") return ++next;
+        // 우클릭 메뉴 확인용 연결 하나
+        if (cmd === "profile_list")
+          return [
+            {
+              id: "p1", name: "web-01", protocol: "ssh", host: "web-01", port: 22, username: "deploy",
+              authMethod: "agent", keyPath: null, group: null, tags: [], notes: "", favorite: false,
+              rdp: null, jumpProfileId: null, createdAt: 0, updatedAt: 0,
+            },
+          ];
         if (/list|pins|hosts/.test(cmd)) return [];
         return null;
       },
@@ -95,6 +104,42 @@ try {
     .then(() => true)
     .catch(() => false);
   if (!rendered) failures.push("#root is empty: the app did not render");
+
+  // 웹뷰 기본 우클릭 메뉴는 막고, 입력칸에서는 OS 메뉴(잘라내기/복사/붙여넣기)를 그대로 둡니다.
+  if (rendered) {
+    const menu = await page.evaluate(() => {
+      const fire = (el) => {
+        const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+        el.dispatchEvent(ev);
+        return ev.defaultPrevented;
+      };
+      const input = document.querySelector("input");
+      return {
+        app: fire(document.getElementById("root").firstElementChild),
+        input: input ? fire(input) : null,
+      };
+    });
+    if (!menu.app) failures.push("default context menu not suppressed");
+
+    // 연결 행 우클릭 → Rivet 메뉴가 열리고, Esc로 닫히며, 포커스가 원래 자리로 돌아옴
+    const host = page.locator(".host-open").first();
+    if ((await host.count()) === 0) failures.push("no host row to right-click");
+    else {
+      // WebKit은 버튼을 우클릭하면 포커스를 body로 옮기므로, 포커스를 가진 채 contextmenu만 보냅니다
+      // (파일 목록처럼 포커스가 남는 영역과 같은 조건).
+      await host.focus();
+      const box = await host.boundingBox();
+      await host.dispatchEvent("contextmenu", { button: 2, clientX: box.x + 10, clientY: box.y + 10 });
+      const opened = await page.locator('.context-menu [role="menuitem"]').count();
+      if (opened === 0) failures.push("context menu did not open on a host row");
+      await page.keyboard.press("Escape");
+      if ((await page.locator(".context-menu").count()) !== 0) failures.push("context menu did not close on Escape");
+      const refocused = await page.evaluate(() => document.activeElement?.classList.contains("host-open") ?? false);
+      if (!refocused) failures.push("focus not restored after closing the context menu");
+    }
+    if (menu.input === null) failures.push("no input on the first screen to check the context menu");
+    else if (menu.input) failures.push("input context menu was suppressed");
+  }
 } finally {
   await browser.close();
   server.close();

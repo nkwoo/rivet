@@ -1,6 +1,7 @@
 import { api, errorMessage, type JobInfo } from "../lib/api.ts";
 import { formatSize, fsErrorText, isFinished } from "./transfers.ts";
 import { messages, useI18n } from "../i18n/index.ts";
+import { useContextMenu } from "../components/ContextMenu.tsx";
 
 interface TransferQueueProps {
   jobs: JobInfo[];
@@ -47,6 +48,7 @@ export function TransferQueue({ jobs, rates, onError }: TransferQueueProps) {
   const hasFinished = jobs.some(isFinished);
 
   const run = (p: Promise<unknown>) => p.catch((e: unknown) => onError(errorMessage(e)));
+  const openMenu = useContextMenu();
 
   return (
     <section aria-label={m.queue.label} className="queue">
@@ -76,7 +78,30 @@ export function TransferQueue({ jobs, rates, onError }: TransferQueueProps) {
             const canCancel = !isFinished(job);
             const blocked = job.state.kind === "failed" && !job.state.retryable;
             return (
-              <li key={job.id} className="queue-row">
+              <li
+                key={job.id}
+                className="queue-row"
+                onContextMenu={(e) =>
+                  openMenu(e, [
+                    {
+                      label: m.menu.cancelTransfer,
+                      disabled: !canCancel,
+                      onSelect: () => void run(api.transferCancel(job.id)),
+                    },
+                    {
+                      label: m.menu.retryTransfer,
+                      disabled: !canRetry,
+                      onSelect: () => void run(api.transferRetry(job.id)),
+                    },
+                    "separator",
+                    {
+                      label: m.menu.clearFinished,
+                      disabled: !hasFinished,
+                      onSelect: () => void run(api.transferClearFinished()),
+                    },
+                  ])
+                }
+              >
                 <span
                   className={`queue-dir mono ${upload ? "is-up" : "is-down"}`}
                   aria-label={upload ? m.files.upload : m.files.download}

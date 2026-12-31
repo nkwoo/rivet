@@ -6,7 +6,13 @@ import type { Profile } from "../lib/api.ts";
  * 이 트리로 계산한 위치(비율)만 바꿉니다.
  */
 export type PaneNode =
-  | { kind: "pane"; id: string; profile: Profile }
+  | {
+      kind: "pane";
+      id: string;
+      profile: Profile;
+      /** 처음 보여줄 화면 (SSH만 의미 있음). 없으면 터미널 */
+      initialView?: "terminal" | "files";
+    }
   | {
       kind: "split";
       id: string;

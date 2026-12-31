@@ -16,17 +16,22 @@ import { TransferQueue } from "./TransferQueue.tsx";
 import { ConflictDialog, DeleteDialog, NameDialog } from "./FileDialogs.tsx";
 import { ensureTransferSubscription, fsErrorText, useTransfers } from "./transfers.ts";
 import { useI18n } from "../i18n/index.ts";
+import { useContextMenu, type MenuItem } from "../components/ContextMenu.tsx";
+import { copyText } from "../lib/toast.ts";
+import { hasControlChars } from "../lib/menu.ts";
 
 interface FileBrowserProps {
   sessionId: string;
   profile: Profile;
   /** 보이는 탭인지 (OS 파일 드롭은 보이는 탭만 받음) */
   active: boolean;
+  /** 같은 세션의 터미널에서 이 폴더로 이동 (SSH 셸이 있을 때만) */
+  onCdInTerminal?: ((path: string) => void) | undefined;
 }
 
 type DialogState =
   | { kind: "none" }
-  | { kind: "mkdir" }
+  | { kind: "mkdir"; side: Side }
   | { kind: "rename"; name: string }
   | { kind: "delete"; entries: FsEntry[] };
 
@@ -54,8 +59,9 @@ function listError(e: unknown): string {
 }
 
 /** 로컬 ↔ 원격 2단 탐색기와 전송 큐. 원격은 탭의 SSH 연결을 공유하는 SFTP입니다. */
-export function FileBrowser({ sessionId, profile, active }: FileBrowserProps) {
+export function FileBrowser({ sessionId, profile, active, onCdInTerminal }: FileBrowserProps) {
   const { m } = useI18n();
+  const openMenu = useContextMenu();
   const [local, setLocal] = useState<PaneState>(emptyPane);
   const [remote, setRemote] = useState<PaneState>(emptyPane);
   const [policy, setPolicy] = useState<OverwritePolicy>("ask");
@@ -257,6 +263,73 @@ export function FileBrowser({ sessionId, profile, active }: FileBrowserProps) {
     }
   };
 
+  // ---------- 우클릭 메뉴 ----------
+
+  const run = (p: Promise<unknown>) => p.catch((e: unknown) => setNotice(listError(e)));
+
+  const rowMenu = (side: Side) => (e: React.MouseEvent, entry: FsEntry, selection: Set<string>) => {
+    const pane = side === "local" ? local : remote;
+    const dir = pane.listing?.path;
+    if (!dir) return;
+    const join = side === "local" ? joinLocal : joinRemote;
+    const names = pane.listing!.entries.filter((x) => selection.has(x.name)).map((x) => x.name);
+    const one = names.length === 1 ? entry : null;
+    const path = join(dir, entry.name);
+    const isDir = entry.kind === "dir" || entry.kind === "symlink";
+    const navigate = side === "local" ? navigateLocal : navigateRemote;
+    const items: MenuItem[] = [];
+    if (one && isDir) items.push({ label: m.menu.open, onSelect: () => navigate(path) });
+    if (side === "local" && one?.kind === "file") {
+      items.push({ label: m.menu.openWithApp, onSelect: () => void run(api.localOpen(path)) });
+    }
+    if (side === "local" && one) {
+      items.push({ label: m.menu.openFolder, onSelect: () => void run(api.localReveal(path)) });
+    }
+    if (side === "remote" && one && isDir) {
+      items.push({ label: m.menu.openFolder, onSelect: () => navigateRemote(path) });
+    }
+    items.push("separator");
+    items.push(
+      side === "local"
+        ? { label: m.menu.upload(names.length), onSelect: () => transferFrom("local", names) }
+        : { label: m.menu.download(names.length), onSelect: () => transferFrom("remote", names) },
+    );
+    items.push("separator");
+    items.push({ label: m.menu.copyPath, onSelect: () => void copyText(names.map((n) => join(dir, n)).join("\n")) });
+    items.push({ label: m.menu.copyName, onSelect: () => void copyText(names.join("\n")) });
+    if (side === "remote" && one && isDir && onCdInTerminal && !hasControlChars(path)) {
+      items.push({ label: m.menu.cdInTerminal, onSelect: () => onCdInTerminal(path) });
+    }
+    items.push("separator");
+    items.push({ label: m.menu.newFolder, onSelect: () => setDialog({ kind: "mkdir", side }) });
+    if (side === "remote") {
+      const entries = remote.listing!.entries.filter((x) => selection.has(x.name));
+      if (one) items.push({ label: m.menu.rename, onSelect: () => setDialog({ kind: "rename", name: entry.name }) });
+      items.push({ label: m.menu.delete, danger: true, onSelect: () => setDialog({ kind: "delete", entries }) });
+    }
+    openMenu(e, items);
+  };
+
+  const emptyMenu = (side: Side) => (e: React.MouseEvent) => {
+    const pane = side === "local" ? local : remote;
+    const listing = pane.listing;
+    if (!listing) return;
+    const setPane = side === "local" ? setLocal : setRemote;
+    openMenu(e, [
+      {
+        label: m.menu.refresh,
+        onSelect: () => (side === "local" ? loadLocal(listing.path) : loadRemote(listing.path)),
+      },
+      { label: m.menu.newFolder, onSelect: () => setDialog({ kind: "mkdir", side }) },
+      { label: m.menu.copyCurrentPath, onSelect: () => void copyText(listing.path) },
+      {
+        label: m.menu.selectAll,
+        disabled: listing.entries.length === 0,
+        onSelect: () => setPane((p) => ({ ...p, selected: new Set(listing.entries.map((x) => x.name)) })),
+      },
+    ]);
+  };
+
   const target = `${profile.username}@${profile.host}`;
 
   return (
@@ -331,6 +404,20 @@ export function FileBrowser({ sessionId, profile, active }: FileBrowserProps) {
           onRefresh={() => local.listing && loadLocal(local.listing.path)}
           onActivateFile={(entry) => transferFrom("local", [entry.name])}
           onDragStart={startDrag("local")}
+          onRowMenu={rowMenu("local")}
+          onEmptyMenu={emptyMenu("local")}
+          actions={
+            <button
+              type="button"
+              className="icon-button icon-button-boxed icon-button-sm"
+              aria-label={m.files.newFolder}
+              title={m.files.newFolder}
+              disabled={!local.listing}
+              onClick={() => setDialog({ kind: "mkdir", side: "local" })}
+            >
+              <FolderPlusIcon />
+            </button>
+          }
         />
         <FilePane
           side="remote"
@@ -344,6 +431,8 @@ export function FileBrowser({ sessionId, profile, active }: FileBrowserProps) {
           onRefresh={refreshRemote}
           onActivateFile={(entry) => transferFrom("remote", [entry.name])}
           onDragStart={startDrag("remote")}
+          onRowMenu={rowMenu("remote")}
+          onEmptyMenu={emptyMenu("remote")}
           actions={
             <>
               <button
@@ -352,7 +441,7 @@ export function FileBrowser({ sessionId, profile, active }: FileBrowserProps) {
                 aria-label={m.files.newFolder}
                 title={m.files.newFolder}
                 disabled={!remoteDir}
-                onClick={() => setDialog({ kind: "mkdir" })}
+                onClick={() => setDialog({ kind: "mkdir", side: "remote" })}
               >
                 <FolderPlusIcon />
               </button>
@@ -389,7 +478,7 @@ export function FileBrowser({ sessionId, profile, active }: FileBrowserProps) {
         </div>
       )}
 
-      {active && dialog.kind === "mkdir" && remoteDir && (
+      {active && dialog.kind === "mkdir" && dialog.side === "remote" && remoteDir && (
         <NameDialog
           title={m.files.newFolder}
           initial=""
@@ -401,6 +490,22 @@ export function FileBrowser({ sessionId, profile, active }: FileBrowserProps) {
             });
             setDialog({ kind: "none" });
             refreshRemote();
+          }}
+        />
+      )}
+      {active && dialog.kind === "mkdir" && dialog.side === "local" && local.listing && (
+        <NameDialog
+          title={m.files.newFolder}
+          initial=""
+          confirm={m.files.create}
+          onClose={() => setDialog({ kind: "none" })}
+          onSubmit={async (name) => {
+            const dir = local.listing!.path;
+            await api.localMkdir(dir, name).catch((e: unknown) => {
+              throw new Error(listError(e));
+            });
+            setDialog({ kind: "none" });
+            loadLocal(dir);
           }}
         />
       )}

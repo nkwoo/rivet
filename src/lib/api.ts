@@ -262,6 +262,9 @@ export const api = {
 
   localHome: () => invoke<string>("local_home"),
   localList: (path: string) => invoke<Listing>("local_list", { path }),
+  localMkdir: (dir: string, name: string) => invoke<void>("local_mkdir", { dir, name }),
+  localOpen: (path: string) => invoke<void>("local_open", { path }),
+  localReveal: (path: string) => invoke<void>("local_reveal", { path }),
   sftpOpen: (sessionId: string) => invoke<string>("sftp_open", { sessionId }),
   sftpList: (sessionId: string, path: string) => invoke<Listing>("sftp_list", { sessionId, path }),
   sftpMkdir: (sessionId: string, dir: string, name: string) =>
