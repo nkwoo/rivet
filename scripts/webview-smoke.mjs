@@ -61,15 +61,21 @@ try {
   await page.addInitScript((freeze) => {
     if (freeze) Object.freeze(Object.prototype);
     let next = 0;
+    const callbacks = new Map();
+    /** local_open으로 넘어온 경로 (확인 창을 거쳤는지 검사) */
+    window.__opened = [];
     window.__TAURI_INTERNALS__ = {
       metadata: {
         currentWindow: { label: "main" },
         currentWebview: { windowLabel: "main", label: "main" },
       },
-      transformCallback: () => ++next,
+      transformCallback: (fn) => {
+        callbacks.set(++next, fn);
+        return next;
+      },
       unregisterCallback: () => {},
       convertFileSrc: (p) => p,
-      invoke: async (cmd) => {
+      invoke: async (cmd, args) => {
         if (cmd === "plugin:event|listen") return ++next;
         // 우클릭 메뉴 확인용 연결 하나
         if (cmd === "profile_list")
@@ -79,7 +85,29 @@ try {
               authMethod: "agent", keyPath: null, group: null, tags: [], notes: "", favorite: false,
               rdp: null, jumpProfileId: null, createdAt: 0, updatedAt: 0,
             },
+            {
+              id: "p2", name: "files-01", protocol: "ftps", host: "files-01", port: 21, username: "deploy",
+              authMethod: "password", keyPath: null, group: null, tags: [], notes: "", favorite: false,
+              rdp: null, jumpProfileId: null, createdAt: 0, updatedAt: 0,
+            },
           ];
+        // 파일 탐색기 확인용: 바로 연결되는 FTPS 세션과 로컬 파일 하나
+        if (cmd === "ftp_connect") {
+          const message = { type: "connected", transport: "tlsCa", kex: "", cipher: "", hostKeyAlgorithm: "", fingerprint: "" };
+          setTimeout(() => callbacks.get(args.events.id)({ index: 0, message }), 0);
+          return "s1";
+        }
+        if (cmd === "local_home" || cmd === "sftp_open") return "/home";
+        if (cmd === "local_list" || cmd === "sftp_list")
+          return {
+            path: "/home", parent: "/", truncated: false,
+            entries: [{ name: "setup.exe", kind: "file", size: 1, modified: 0, permissions: null }],
+          };
+        if (cmd === "transfer_subscribe") return [];
+        if (cmd === "local_open") {
+          window.__opened.push(args.path);
+          return null;
+        }
         if (/list|pins|hosts/.test(cmd)) return [];
         return null;
       },
@@ -139,6 +167,31 @@ try {
     }
     if (menu.input === null) failures.push("no input on the first screen to check the context menu");
     else if (menu.input) failures.push("input context menu was suppressed");
+
+    // "프로그램으로 열기"는 확인 창에서 승인해야만 OS로 넘어감
+    await page.locator(".host-open", { hasText: "files-01" }).click();
+    const row = page.locator(".pane-body").first().locator("tbody tr", { hasText: "setup.exe" });
+    const dialog = page.getByRole("dialog").or(page.getByRole("alertdialog"));
+    const openWithApp = async () => {
+      await row.click({ button: "right", timeout: 5000 });
+      await page.getByRole("menuitem", { name: /Open with default app|프로그램으로 열기/ }).click({ timeout: 5000 });
+    };
+    const opened = () => page.evaluate(() => window.__opened);
+    try {
+      await openWithApp();
+      if ((await opened()).length !== 0) failures.push("local file opened without confirmation");
+      await dialog.getByText("setup.exe").first().waitFor({ timeout: 2000 });
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached", timeout: 2000 });
+      if ((await opened()).length !== 0) failures.push("local file opened after cancelling");
+      await openWithApp();
+      await dialog.locator(".button-danger").click({ timeout: 2000 });
+      await page.waitForFunction(() => window.__opened.length > 0, null, { timeout: 2000 });
+      const paths = await opened();
+      if (paths.length !== 1 || paths[0] !== "/home/setup.exe") failures.push(`unexpected open: ${paths.join(", ")}`);
+    } catch (e) {
+      failures.push(`open confirmation: ${e.message.split("\n")[0]}`);
+    }
   }
 } finally {
   await browser.close();

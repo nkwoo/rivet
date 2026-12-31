@@ -16,6 +16,7 @@ import { TransferQueue } from "./TransferQueue.tsx";
 import { ConflictDialog, DeleteDialog, NameDialog } from "./FileDialogs.tsx";
 import { ensureTransferSubscription, fsErrorText, useTransfers } from "./transfers.ts";
 import { useI18n } from "../i18n/index.ts";
+import { ConfirmDialog } from "../components/ConfirmDialog.tsx";
 import { useContextMenu, type MenuItem } from "../components/ContextMenu.tsx";
 import { copyText } from "../lib/toast.ts";
 import { hasControlChars } from "../lib/menu.ts";
@@ -33,7 +34,8 @@ type DialogState =
   | { kind: "none" }
   | { kind: "mkdir"; side: Side }
   | { kind: "rename"; name: string }
-  | { kind: "delete"; entries: FsEntry[] };
+  | { kind: "delete"; entries: FsEntry[] }
+  | { kind: "open"; name: string; path: string };
 
 interface DragState {
   from: Side;
@@ -280,7 +282,7 @@ export function FileBrowser({ sessionId, profile, active, onCdInTerminal }: File
     const items: MenuItem[] = [];
     if (one && isDir) items.push({ label: m.menu.open, onSelect: () => navigate(path) });
     if (side === "local" && one?.kind === "file") {
-      items.push({ label: m.menu.openWithApp, onSelect: () => void run(api.localOpen(path)) });
+      items.push({ label: m.menu.openWithApp, onSelect: () => setDialog({ kind: "open", name: entry.name, path }) });
     }
     if (side === "local" && one) {
       items.push({ label: m.menu.openFolder, onSelect: () => void run(api.localReveal(path)) });
@@ -541,6 +543,21 @@ export function FileBrowser({ sessionId, profile, active, onCdInTerminal }: File
             refreshRemote();
           }}
         />
+      )}
+      {/* 내려받은 실행 파일이 실수로 실행되지 않도록 열기 전에 항상 확인 */}
+      {active && dialog.kind === "open" && (
+        <ConfirmDialog
+          title={m.menu.openWithApp}
+          confirmLabel={m.menu.open}
+          onCancel={() => setDialog({ kind: "none" })}
+          onConfirm={() => {
+            setDialog({ kind: "none" });
+            void run(api.localOpen(dialog.path));
+          }}
+        >
+          <p className="dialog-text mono">{dialog.name}</p>
+          <p className="dialog-text">{m.menu.openWithAppConfirm}</p>
+        </ConfirmDialog>
       )}
       {active && dialog.kind === "none" && conflicts[0] && (
         <ConflictDialog key={conflicts[0].id} job={conflicts[0]} remaining={conflicts.length} onAnswer={answerConflict} />

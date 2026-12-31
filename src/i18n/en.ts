@@ -409,6 +409,8 @@ export const en: Messages = {
     selectGroup: "Select group",
     open: "Open",
     openWithApp: "Open with default app",
+    openWithAppConfirm:
+      "This opens the file with your OS default app. Programs and scripts may run on this computer right away, so only open files you trust.",
     openFolder: "Open folder",
     upload: (n: number) => `Upload (${n})`,
     download: (n: number) => `Download (${n})`,

@@ -406,6 +406,8 @@ export const ko = {
     // 파일 탐색기
     open: "열기",
     openWithApp: "프로그램으로 열기",
+    openWithAppConfirm:
+      "운영체제의 기본 프로그램으로 엽니다. 실행 파일이나 스크립트라면 이 컴퓨터에서 바로 실행될 수 있으니, 믿을 수 있는 파일인지 확인하세요.",
     openFolder: "폴더 열기",
     upload: (n: number) => `업로드 (${n})`,
     download: (n: number) => `다운로드 (${n})`,
