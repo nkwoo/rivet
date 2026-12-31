@@ -137,7 +137,6 @@ export function Sidebar({
 
   const hostMenu = (e: React.MouseEvent, p: Profile) => {
     if (selecting) return;
-    const jump = p.jumpProfileId ? (profiles.find((x) => x.id === p.jumpProfileId) ?? null) : null;
     const split = canSplitOpen(p);
     const items: MenuItem[] = [
       { label: m.menu.connect, onSelect: () => onOpen(p) },
@@ -153,7 +152,7 @@ export function Sidebar({
       { label: m.menu.duplicate, onSelect: () => void onDuplicate(p) },
       { label: m.menu.copyAddress, onSelect: () => void copyText(profileAddress(p)) },
       ...(p.protocol === "ssh"
-        ? [{ label: m.menu.copySshCommand, onSelect: () => void copyText(sshCommand(p, jump)) }]
+        ? [{ label: m.menu.copySshCommand, onSelect: () => void copyText(sshCommand(p, profiles)) }]
         : []),
       "separator",
       {

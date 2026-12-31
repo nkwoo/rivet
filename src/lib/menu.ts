@@ -20,10 +20,19 @@ export function profileAddress(p: Pick<Profile, "username" | "host" | "port">): 
   return `${p.username ? `${p.username}@` : ""}${p.host}:${p.port}`;
 }
 
-/** 같은 곳에 접속하는 OpenSSH 명령. 점프 연결이 있으면 `-J`를 붙입니다. */
-export function sshCommand(p: Profile, jump: Profile | null): string {
+/** 같은 곳에 접속하는 OpenSSH 명령. 점프 연결이 있으면 접속 순서(바깥쪽부터)대로 `-J`에 넣습니다. */
+export function sshCommand(p: Profile, profiles: Profile[]): string {
+  const jumps: Profile[] = [];
+  const seen = new Set([p.id]);
+  let next = profiles.find((x) => x.id === p.jumpProfileId);
+  while (next && !seen.has(next.id)) {
+    seen.add(next.id);
+    jumps.unshift(next);
+    const id: string | null = next.jumpProfileId;
+    next = profiles.find((x) => x.id === id);
+  }
   const parts = ["ssh", "-p", String(p.port)];
-  if (jump) parts.push("-J", profileAddress(jump));
+  if (jumps.length > 0) parts.push("-J", jumps.map(profileAddress).join(","));
   parts.push(p.username ? `${p.username}@${p.host}` : p.host);
   return parts.join(" ");
 }
