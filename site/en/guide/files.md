@@ -12,7 +12,15 @@ For SSH connections, choose **Files** in the tab's **View** switch to use SFTP o
 - You can select several files and folders at once.
 - Type a path directly in the path bar; <kbd>Backspace</kbd> goes to the parent folder.
 
-The remote pane supports new folder, rename and delete. Folders are deleted only when empty.
+You can create folders in both panes; rename and delete work in the remote pane only. Folders are deleted only when empty.
+
+## Right-click menu
+
+Right-click a file or an empty area to upload or download, copy paths and names, create a folder, refresh and more.
+
+- **Local files**: **Open with default app** uses your OS default app. Programs and scripts may run right away, so Rivet asks before opening. **Open folder** shows the item in Finder or File Explorer.
+- **Remote folders** (SSH connections): **Go to this folder in terminal** types a `cd` command into the terminal of the same tab. Use it when the shell prompt is showing.
+- **Transfer queue**: right-click an item to cancel, retry or clear finished items.
 
 ## Transfer queue
 

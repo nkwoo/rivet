@@ -34,12 +34,25 @@ test("profileAddress", () => {
   assert.equal(profileAddress({ username: "", host: "h", port: 2222 }), "h:2222");
 });
 
-test("sshCommand with and without jump host", () => {
+test("sshCommand without jump host", () => {
   const p = profile({ username: "deploy", host: "web-01", port: 2222 });
-  const jump = profile({ username: "ops", host: "bastion", port: 22 });
-  assert.equal(sshCommand(p, jump), "ssh -p 2222 -J ops@bastion:22 deploy@web-01");
-  assert.equal(sshCommand(p, null), "ssh -p 2222 deploy@web-01");
-  assert.equal(sshCommand(profile({ host: "h", port: 22 }), null), "ssh -p 22 h");
+  assert.equal(sshCommand(p, [p]), "ssh -p 2222 deploy@web-01");
+  assert.equal(sshCommand(profile({ host: "h", port: 22 }), []), "ssh -p 22 h");
+});
+
+test("sshCommand lists every jump host, outermost first", () => {
+  const outer = profile({ id: "o", username: "ops", host: "outer", port: 22 });
+  const inner = profile({ id: "i", username: "ops", host: "inner", port: 2200, jumpProfileId: "o" });
+  const p = profile({ id: "p", username: "deploy", host: "web-01", port: 2222, jumpProfileId: "i" });
+  const all = [p, inner, outer];
+  assert.equal(sshCommand(inner, all), "ssh -p 2200 -J ops@outer:22 ops@inner");
+  assert.equal(sshCommand(p, all), "ssh -p 2222 -J ops@outer:22,ops@inner:2200 deploy@web-01");
+});
+
+test("sshCommand stops on a jump cycle", () => {
+  const a = profile({ id: "a", host: "a", jumpProfileId: "b" });
+  const b = profile({ id: "b", host: "b", jumpProfileId: "a" });
+  assert.equal(sshCommand(a, [a, b]), "ssh -p 22 -J b:22 a");
 });
 
 test("duplicateName picks the first free suffix", () => {
