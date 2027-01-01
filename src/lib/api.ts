@@ -253,6 +253,8 @@ export const api = {
   /** `enabled`를 생략하면 로컬 클립보드 변경만 알림 */
   rdpClipboard: (sessionId: string, enabled?: boolean) =>
     invoke<void>("rdp_clipboard", { sessionId, enabled: enabled ?? null }),
+  /** OS 클립보드의 텍스트. 텍스트가 없거나 너무 크면 null */
+  clipboardReadText: () => invoke<string | null>("clipboard_read_text"),
   sshWrite: (sessionId: string, data: string) => invoke<void>("ssh_write", { sessionId, data }),
   sshResize: (sessionId: string, cols: number, rows: number) =>
     invoke<void>("ssh_resize", { sessionId, cols, rows }),

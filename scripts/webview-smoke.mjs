@@ -64,6 +64,18 @@ try {
     const callbacks = new Map();
     /** local_open으로 넘어온 경로 (확인 창을 거쳤는지 검사) */
     window.__opened = [];
+    /** 터미널로 보낸 입력과, 웹 클립보드 읽기 호출 횟수 */
+    window.__typed = "";
+    window.__webClipboardReads = 0;
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async () => {},
+        readText: async () => {
+          window.__webClipboardReads++;
+          return "from-web";
+        },
+      },
+    });
     window.__TAURI_INTERNALS__ = {
       metadata: {
         currentWindow: { label: "main" },
@@ -97,6 +109,16 @@ try {
           setTimeout(() => callbacks.get(args.events.id)({ index: 0, message }), 0);
           return "s1";
         }
+        if (cmd === "ssh_connect") {
+          const message = { type: "connected", transport: "ssh", kex: "k", cipher: "c", hostKeyAlgorithm: "h", fingerprint: "f" };
+          setTimeout(() => callbacks.get(args.events.id)({ index: 0, message }), 0);
+          return "s2";
+        }
+        if (cmd === "ssh_write") {
+          window.__typed += args.data;
+          return null;
+        }
+        if (cmd === "clipboard_read_text") return "echo hi";
         if (cmd === "local_home" || cmd === "sftp_open") return "/home";
         if (cmd === "local_list" || cmd === "sftp_list")
           return {
@@ -191,6 +213,22 @@ try {
       if (paths.length !== 1 || paths[0] !== "/home/setup.exe") failures.push(`unexpected open: ${paths.join(", ")}`);
     } catch (e) {
       failures.push(`open confirmation: ${e.message.split("\n")[0]}`);
+    }
+
+    // 터미널 메뉴의 "붙여넣기"는 백엔드로 클립보드를 읽음. WKWebView는 navigator.clipboard.readText()를
+    // 부르면 별도의 "붙여넣기" 버튼을 띄우므로 쓰지 않아야 함
+    try {
+      await page.locator(".host-open", { hasText: "web-01" }).click();
+      await page.locator(".terminal-host:visible").click({ button: "right", timeout: 5000 });
+      await page.getByRole("menuitem", { name: /^(Paste|붙여넣기)/ }).click({ timeout: 5000 });
+      await page.waitForFunction(() => window.__typed !== "", null, { timeout: 2000 });
+      const typed = await page.evaluate(() => window.__typed);
+      if (typed !== "echo hi") failures.push(`unexpected paste: ${typed}`);
+      if ((await page.evaluate(() => window.__webClipboardReads)) !== 0) {
+        failures.push("terminal paste used navigator.clipboard.readText()");
+      }
+    } catch (e) {
+      failures.push(`terminal paste: ${e.message.split("\n")[0]}`);
     }
   }
 } finally {
