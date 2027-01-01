@@ -59,6 +59,7 @@ pub fn run() -> Result<(), Error> {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
+            commands::app::clipboard_read_text,
             commands::app::app_set_menu_locale,
             commands::profiles::profile_list,
             commands::profiles::profile_create,
