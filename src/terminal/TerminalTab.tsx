@@ -467,9 +467,9 @@ export function TerminalTab({
           shortcut: IS_MAC ? "⌘V" : undefined,
           disabled: !connected,
           onSelect: () => {
-            navigator.clipboard
-              .readText()
-              .then((text) => text && t.paste(text))
+            api
+              .clipboardReadText()
+              .then((text) => (text === null ? notify(m.menu.pasteFailed) : t.paste(text)))
               .catch(() => notify(m.menu.pasteFailed));
           },
         },

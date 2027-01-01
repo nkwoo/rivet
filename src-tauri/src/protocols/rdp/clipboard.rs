@@ -137,6 +137,11 @@ impl LocalClipboard for SystemClipboard {
     }
 }
 
+/// 터미널에 붙여넣을 텍스트. 텍스트가 없거나 크기 상한을 넘으면 `None`입니다.
+pub fn read_for_paste(clipboard: &dyn LocalClipboard) -> Option<String> {
+    clipboard.read_text().filter(|t| fits(t))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,6 +165,29 @@ mod tests {
         assert!(fits("hello"));
         assert!(!fits(&"a".repeat(MAX_CLIPBOARD_BYTES / 2)));
         assert_eq!(to_windows_newlines("a\nb\r\nc"), "a\r\nb\r\nc");
+    }
+
+    struct Fixed(Option<String>);
+
+    impl LocalClipboard for Fixed {
+        fn read_text(&self) -> Option<String> {
+            self.0.clone()
+        }
+
+        fn write_text(&self, _: &str) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn read_for_paste_returns_text_within_the_limit() {
+        assert_eq!(
+            read_for_paste(&Fixed(Some("한글".into()))).as_deref(),
+            Some("한글")
+        );
+        assert_eq!(read_for_paste(&Fixed(None)), None);
+        let big = "a".repeat(MAX_CLIPBOARD_BYTES);
+        assert_eq!(read_for_paste(&Fixed(Some(big))), None);
     }
 
     #[test]
